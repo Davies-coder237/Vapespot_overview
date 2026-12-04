@@ -633,17 +633,19 @@ export function ChatWidget() {
                           className="max-h-64 w-full rounded-lg object-contain bg-black"
                         />
                         {m.text ? (
-                          <p className="mt-1.5 text-[13px] flex items-end justify-end gap-1.5">
-                            <span className="break-words">{m.text}</span>
-                            <span
-                              className={`shrink-0 text-[10px] leading-none ${
+                          <>
+                            <p className="mt-1.5 text-[13px] whitespace-pre-line break-words break-all">
+                              {m.text}
+                            </p>
+                            <div
+                              className={`mt-0.5 flex items-center justify-end gap-1 text-[10px] leading-none ${
                                 mine ? "text-white/70" : "text-[#9E9E9E]"
                               }`}
                             >
                               {timeStr}
-                            </span>
-                            {receipt}
-                          </p>
+                              {receipt}
+                            </div>
+                          </>
                         ) : (
                           <div
                             className={`mt-1 flex items-center justify-end gap-1 text-[10px] leading-none ${

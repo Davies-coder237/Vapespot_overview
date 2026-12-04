@@ -167,6 +167,7 @@ function pageShell(title: string, body: string, csrf: string): string {
   return (
     `<!doctype html><html lang="en"><head><meta charset="utf-8">` +
     `<meta name="robots" content="noindex,nofollow"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+    `<meta http-equiv="Cache-Control" content="no-store">` +
     `<title>${escapeHtml(title)}</title><style>` +
     `:root{--bg:#f6f5fb;--card:#ffffff;--edge:#e7e5ef;--txt:#16151c;--mut:#6f6b85;--acc:#7C3AED;--acc-d:#5b21b6;--accx:#6d28d9;--onacc:#ffffff;--hover:#f4f1fd;--ok:#16a34a;--okbg:#e7f6ee;--warn:#b45309;--warnbg:#fdf3e6;--err:#dc2626;--errbg:#fdeeed}` +
     `*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--txt);min-height:100vh}` +
@@ -704,6 +705,7 @@ function chatAdminPage(convs: any[], csrf: string, chatCount: number): string {
     `async function sendMsg(){const ta=document.getElementById('cmsg');const text=ta?ta.value.trim():'';if(!activeCid)return;if(!pendingPhotos.length&&!text)return;const btn=document.getElementById('csend');const old=btn.textContent;btn.textContent='Sending…';btn.disabled=true;let failed='';try{if(!pendingPhotos.length){if(text){const r=await fetch(location.pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'send-chat-message',clientId:activeCid,text,_csrf:window.__csrf})});const j=await r.json();if(!j.ok)failed=(j&&j.error)||'Request failed'}}else{for(let k=0;k<pendingPhotos.length;k++){const fd=new FormData();fd.append('action','send-chat-photo');fd.append('clientId',activeCid);fd.append('_csrf',window.__csrf);fd.append('photo',pendingPhotos[k].file);if(k===0&&text)fd.append('text',text);const r=await fetch(location.pathname,{method:'POST',body:fd});const j=await r.json();if(!j.ok){failed=(j&&j.error)||'Request failed';break}}}if(failed){bell(false,failed)}else{if(ta)ta.value='';for(let k=0;k<pendingPhotos.length;k++){if(pendingPhotos[k].url){try{URL.revokeObjectURL(pendingPhotos[k].url)}catch(e){}}}pendingPhotos=[];renderPending();bell(true,'✓ Sent');await fetchThreadAndPaint(activeCid,true)}}catch(e){bell(false,'Network error')}btn.textContent=old;btn.disabled=false}` +
     `async function delMessage(seq){if(!activeCid||!seq)return;if(!confirm("Delete this message? It will disappear from the customer's screen and from the history."))return;const body={action:'delete-message',clientId:activeCid,seq,_csrf:window.__csrf};try{const r=await fetch(location.pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(j.ok){bell(true,'✓ Message deleted');await fetchThreadAndPaint(activeCid,false)}else{bell(false,(j&&j.error)||'Request failed')}}catch(e){bell(false,'Network error')}}` +
     `async function purgeChat(){const cid=activeCid;if(!cid)return;if(!confirm("PURGE this entire conversation?\\n\\nThis permanently deletes ALL messages (client + support), empties the chat on the customer's screen, and removes this thread from the list. This cannot be undone."))return;const body={action:'purge-chat',clientId:cid,_csrf:window.__csrf};try{const r=await fetch(location.pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(j.ok){const item=document.querySelector('.thread-item[data-cid="'+cid+'"]');if(item)item.remove();if(pollTimer)clearInterval(pollTimer);pollTimer=null;closeThread();bell(true,'✓ Conversation purged')}else{bell(false,(j&&j.error)||'Request failed')}}catch(e){bell(false,'Network error')}}` +
+    `(function(){try{var p=JSON.parse(sessionStorage.getItem('__prefill')||'null');if(!p||!p.cid)return;sessionStorage.removeItem('__prefill');openThread(String(p.cid)).then(function(){var ta=document.getElementById('cmsg');if(ta){ta.value=p.text||'';ta.focus()}})}catch(e){}})();` +
     ``;
 
   return (
@@ -780,7 +782,8 @@ function adminPage(orders: Order[], csrf: string, status: string, page: number, 
         `try{const r=await fetch(location.pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const j=await r.json();` +
         `if(preview){let ifr=f.querySelector('iframe.mail');if(!ifr){ifr=document.createElement('iframe');ifr.className='mail';det.appendChild(ifr)}ifr.srcdoc=typeof j.html==='string'?j.html:'⚠️ Preview error: '+(j.error||'no HTML returned');` +
         `const sum=det.querySelector('summary');sum.textContent='✉️ Preview — '+body.orderId;bell(true,'Preview ready — check the message below');btn.textContent=old;btn.disabled=false}` +
-        `else if(j.ok){bell(true,'✓ Done');setTimeout(()=>location.reload(),1400)}` +
+        `else if(j.ok){bell(true,'✓ Done');const cid=j.clientId||'';if(cid&&j.prefillText){try{sessionStorage.setItem('__prefill',JSON.stringify({cid:cid,text:j.prefillText}))}catch(e){}}` +
+        `if(cid){setTimeout(()=>{location.href=location.pathname+'?view=chat'},600)}else{setTimeout(()=>location.reload(),1400)}}` +
         `else{bell(false,(j&&j.error)||'Request failed');btn.textContent=old;btn.disabled=false}}` +
         `catch(e){bell(false,'Network error — request failed');btn.textContent=old;btn.disabled=false}}` +
         `function previewPay(btn){serve(btn,true)}` +
@@ -895,7 +898,7 @@ export async function onRequestGet(context: any): Promise<Response> {
     // Vue « chat » : TOUS les fils, y compris visiteurs sans commande, répondables.
     const convs = await listConversations(env);
     return new Response(chatAdminPage(convs, csrf, convsCount), {
-      headers: { "content-type": "text/html; charset=utf-8", "x-robots-tag": "noindex" },
+      headers: { "content-type": "text/html; charset=utf-8", "x-robots-tag": "noindex", "cache-control": "no-store" },
     });
   }
   const orders = (await listOrders(env)).filter((o) => o.status !== "expired");
@@ -904,7 +907,7 @@ export async function onRequestGet(context: any): Promise<Response> {
   const statusOk = status === "" || STATUS_FILTERS.some((f) => f.value === status);
   const page = Math.max(1, parseInt(String(url.searchParams.get("page") ?? "1"), 10) || 1);
   return new Response(adminPage(orders, csrf, statusOk ? status : "", page, convsCount), {
-    headers: { "content-type": "text/html; charset=utf-8", "x-robots-tag": "noindex" },
+    headers: { "content-type": "text/html; charset=utf-8", "x-robots-tag": "noindex", "cache-control": "no-store" },
   });
 }
 
@@ -1337,7 +1340,14 @@ export async function onRequestPost(context: any): Promise<Response> {
       order.notes = `${order.notes ? order.notes + "\n" : ""}[${fmtDate(nowIso)}] payment instructions (②) sent to shop Telegram — ${given} (client window 30 min starts now)`;
       order.updatedAt = nowIso;
       await putOrder(env, order);
-      return json({ ok: true, msg: `Message ② (payment instructions) sent to the shop Telegram (${order.id}) — ${given}. Forward it to the customer.` });
+      // clientId + texte ② (version PLAIN, pas HTML) renvoyés pour que le JS admin
+      // ouvre le chat du client avec le message déjà pré-rempli, prêt à envoyer.
+      return json({
+        ok: true,
+        msg: `Message ② (payment instructions) sent to the shop Telegram (${order.id}) — ${given}. Forward it to the customer.`,
+        prefillText: mail.text,
+        clientId: order.clientId || "",
+      });
     }
   }
 
