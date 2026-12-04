@@ -785,7 +785,7 @@ function adminPage(orders: Order[], csrf: string, status: string, page: number, 
         `else if(j.ok){bell(true,'✓ Done');const cid=j.clientId||'';if(cid&&j.prefillText){try{sessionStorage.setItem('__prefill',JSON.stringify({cid:cid,text:j.prefillText}))}catch(e){}}` +
         `if(cid){setTimeout(()=>{location.href=location.pathname+'?view=chat'},600)}else{setTimeout(()=>location.reload(),1400)}}` +
         `else{bell(false,(j&&j.error)||'Request failed');btn.textContent=old;btn.disabled=false}}` +
-        `catch(e){bell(false,'Network error — request failed');btn.textContent=old;btn.disabled=false}}` +
+        `catch(e){bell(false,'Network error — request failed: '+(e&&e.message?e.message:String(e)));console.error('send-payment',e);btn.textContent=old;btn.disabled=false}}` +
         `function previewPay(btn){serve(btn,true)}` +
         `function sendPay(btn){serve(btn,false)}` +
         `async function confirmPay(btn){` +
@@ -1339,7 +1339,14 @@ export async function onRequestPost(context: any): Promise<Response> {
       order.expireAt = new Date(new Date(nowIso).getTime() + PAYMENT_WINDOW_MIN * 60_000).toISOString();
       order.notes = `${order.notes ? order.notes + "\n" : ""}[${fmtDate(nowIso)}] payment instructions (②) sent to shop Telegram — ${given} (client window 30 min starts now)`;
       order.updatedAt = nowIso;
-      await putOrder(env, order);
+      try {
+        await putOrder(env, order);
+      } catch (e: any) {
+        return json({
+          ok: false,
+          error: `store_failed: ${e && e.message ? e.message : String(e)}`,
+        }, 500);
+      }
       // clientId + texte ② (version PLAIN, pas HTML) renvoyés pour que le JS admin
       // ouvre le chat du client avec le message déjà pré-rempli, prêt à envoyer.
       return json({
