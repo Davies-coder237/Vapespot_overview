@@ -364,6 +364,20 @@ export function ChatWidget() {
                 );
               }
               const mine = m.from === "client";
+              // Étape 2 : l'accusé (✓ / ✓✓) est collé au bout du message, à droite,
+              // comme les messageries (WhatsApp). Sur les messages du client.
+              const receipt = mine ? (
+                m.seq <= readUpto ? (
+                  <CheckCheck className="h-3 w-3 shrink-0 text-[#B7F0C8]" />
+                ) : (
+                  <Check className="h-3 w-3 shrink-0 text-white/70" />
+                )
+              ) : null;
+              // Heure du client (fuseau local du navigateur → heure du client).
+              const timeStr = new Date(m.at).toLocaleTimeString("en-AU", {
+                hour: "2-digit",
+                minute: "2-digit",
+              });
               return (
                 <div key={m.seq} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
                   <div
@@ -381,27 +395,45 @@ export function ChatWidget() {
                           loading="lazy"
                           className="max-h-64 w-full rounded-lg object-contain bg-black"
                         />
-                        {m.text ? <p className="mt-1.5 text-[13px]">{m.text}</p> : null}
+                        {m.text ? (
+                          <p className="mt-1.5 text-[13px] flex items-end justify-end gap-1.5">
+                            <span className="flex-1">{m.text}</span>
+                            {mine && (
+                              <span className="shrink-0 text-[10px] leading-none text-white/70">
+                                {timeStr}
+                              </span>
+                            )}
+                            {receipt}
+                          </p>
+                        ) : mine ? (
+                          <p className="mt-1 flex items-center justify-end gap-1">
+                            <span className="text-[10px] leading-none text-white/70">
+                              {timeStr}
+                            </span>
+                            {receipt}
+                          </p>
+                        ) : null}
                       </>
                     ) : (
-                      m.text
+                      <div className="flex items-end gap-1.5">
+                        <span
+                          className={`whitespace-pre-line break-words ${mine ? "flex-1" : ""}`}
+                        >
+                          {m.text}
+                        </span>
+                        {mine && (
+                          <span className="shrink-0 text-[10px] leading-none text-white/70">
+                            {timeStr}
+                          </span>
+                        )}
+                        {receipt}
+                      </div>
                     )}
-                    <span
-                      className={`block mt-1 text-[10px] flex items-center gap-1 ${
-                        mine ? "text-white/60" : "text-[#9E9E9E]"
-                      }`}
-                    >
-                      {mine &&
-                        (m.seq <= readUpto ? (
-                          <CheckCheck className="h-3 w-3 text-[#B7F0C8]" />
-                        ) : (
-                          <Check className="h-3 w-3" />
-                        ))}
-                      {new Date(m.at).toLocaleTimeString("en-AU", {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </span>
+                    {!mine && (
+                      <span className="block mt-1 text-[10px] text-[#9E9E9E]">
+                        {timeStr}
+                      </span>
+                    )}
                   </div>
                 </div>
               );
