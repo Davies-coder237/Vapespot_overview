@@ -93,7 +93,7 @@ export function ChatWidget() {
         if (d.type === "typing" && d.active) {
           setAdminTyping(true);
           if (typingClearRef.current) clearTimeout(typingClearRef.current);
-          typingClearRef.current = setTimeout(() => setAdminTyping(false), 30000);
+          typingClearRef.current = setTimeout(() => setAdminTyping(false), 120000);
         } else if (d.type === "read") {
           setReadUpto((u) => Math.max(u, d.upto));
         } else if (d.type === "history") {
