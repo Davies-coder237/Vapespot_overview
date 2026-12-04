@@ -28,7 +28,8 @@ type ServerFrame =
   | { type: "history"; messages: ChatMsg[] }
   | { type: "message"; message: ChatMsg }
   | { type: "typing"; active: boolean }
-  | { type: "read"; upto: number };
+  | { type: "read"; upto: number }
+  | { type: "delete"; seq: number };
 
 type Status = "idle" | "connecting" | "open" | "reconnecting" | "offline";
 
@@ -134,6 +135,10 @@ export function ChatWidget() {
           scheduleTypingClearRef.current();
         } else if (d.type === "read") {
           setReadUpto((u) => Math.max(u, d.upto));
+        } else if (d.type === "delete") {
+          // ÉTAPE 7 (Phase 2) : l'admin a supprimé ce message → il disparaît à l'écran
+          // (et n'est plus dans l'historique au prochain reconnect). On filtre par seq.
+          setMessages((m) => m.filter((x) => x.seq !== d.seq));
         } else if (d.type === "history") {
           const msgs = d.messages || [];
           setMessages(msgs);

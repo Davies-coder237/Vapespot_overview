@@ -159,6 +159,8 @@ function pageShell(title: string, body: string, csrf: string): string {
     `.cprev-item{position:relative}` +
     `.cprev-item img{width:88px;height:88px;object-fit:cover;border-radius:6px;display:block}` +
     `.cprev-x{position:absolute;top:-8px;right:-8px;background:#4a1010;color:#ffb3b3;border:1px solid #8a2f2f;border-radius:99px;width:20px;height:20px;line-height:1;cursor:pointer;font-size:13px;font-weight:700}` +
+    `.rdel{position:absolute;top:3px;left:3px;background:rgba(20,25,40,.9);color:#ff9b9b;border:1px solid #8a2f2f;border-radius:6px;width:22px;height:22px;line-height:1;cursor:pointer;font-size:12px;opacity:0;transition:opacity .12s;z-index:2}` +
+    `.chatrow:hover .rdel{opacity:1}` +
     `</style></head><body><div class="wrap">${body}</div>` +
     `<script>window.__csrf=${JSON.stringify(csrf)};</script></body></html>`
   );
@@ -527,8 +529,8 @@ function chatAdminPage(convs: any[], csrf: string): string {
     `let activeCid=null,pollTimer=null,pendingPhotos=[];` +
     `function nearBottom(el){return el&&el.scrollTop+el.clientHeight>=el.scrollHeight-40}` +
     `async function fetchThread(cid){const r=await fetch(location.pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'view-chat',clientId:cid,_csrf:window.__csrf})});return r.json()}` +
-    `function msgHTML(m){const when=m.at?new Date(m.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'';const cls=m.from==='client'?'them':(m.from==='admin'?'me':'sys');let box;if(m.kind==='image'){let src=String(m.image||'');if(src&&src.charAt(0)!=='/')src='/chatimg/'+src;box='<img class="ci" src="'+escChat(src)+'" alt="photo">'}else{box='<div class="ctext">'+escChat(m.text||'')+'</div>'}return '<div class="chatrow '+cls+'">'+box+'<span class="ctime">'+escChat(when)+'</span></div>'}` +
-    `function paintMessages(j,autoScroll){const el=document.getElementById('chatbody');if(!el)return;const msgs=Array.isArray(j.messages)?j.messages:[];el.innerHTML=msgs.map(msgHTML).join('')||'<div class="chat-empty">No messages yet.</div>';if(autoScroll)el.scrollTop=el.scrollHeight}` +
+    `function msgHTML(m){const when=m.at?new Date(m.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'';const cls=m.from==='client'?'them':(m.from==='admin'?'me':'sys');const del='<button class="rdel" type="button" onclick="delMessage('+escChat(m.seq)+')" title="Delete message">🗑</button>';let box;if(m.kind==='image'){let src=String(m.image||'');if(src&&src.charAt(0)!=='/')src='/chatimg/'+src;box='<img class="ci" src="'+escChat(src)+'" alt="photo">'}else{box='<div class="ctext">'+escChat(m.text||'')+'</div>'}return '<div class="chatrow '+cls+'">'+del+box+'<span class="ctime">'+escChat(when)+'</span></div>'}` +
+    `function paintMessages(j,autoScroll){const el=document.getElementById('chatbody');if(!el)return;const msgs=Array.isArray(j.messages)?j.messages:[];let rows=msgs.map(msgHTML).join('');if(j.clientTyping)rows+='<div class="chatrow sys">'+escChat('Client is typing…')+'</div>';el.innerHTML=rows||'<div class="chat-empty">No messages yet.</div>';if(autoScroll)el.scrollTop=el.scrollHeight}` +
     `function buildThreadFrame(j){const who=(j.visitor?('Visitor '+j.visitor+' · '):'')+(j.orderNumber?(''+j.orderNumber):'');const pane=document.getElementById('cthread');pane.innerHTML='<div class="chat-head"><div class="who">💬 <b>'+escChat(who)+'</b></div></div><div id="chatbody" class="chat-body2"></div><div class="composer"><div id="cprev" class="cprev" hidden></div><textarea id="cmsg" placeholder="Reply to the customer…" onfocus="adminTyping()" onkeydown="if(event.keyCode===13&&!event.shiftKey){event.preventDefault();sendMsg()}"></textarea><div class="tools"><label class="btn ghost" style="font-size:12px;cursor:pointer;margin:0">📷 Add photos<input type="file" id="cphoto" accept="image/*" multiple hidden onchange="stagePhotos(this)"></label><button class="btn" type="button" id="csend" onclick="sendMsg()">Send</button></div></div>';paintMessages(j,true)}` +
     `function markActive(cid){document.querySelectorAll('.thread-item').forEach(el=>el.classList.toggle('active',el.dataset.cid===cid))}` +
     `async function openThread(cid){activeCid=cid;pendingPhotos=[];markActive(cid);const pane=document.getElementById('cthread');pane.innerHTML='<div class="cthread-empty">Loading…</div>';const j=await fetchThread(cid).catch(()=>({ok:false}));if(!j.ok){bell(false,(j&&j.error)||'Request failed');pane.innerHTML='<div class="cthread-empty">Could not load this conversation.</div>';return}buildThreadFrame(j);if(pollTimer)clearInterval(pollTimer);pollTimer=setInterval(async()=>{if(!activeCid)return;const nb=document.getElementById('chatbody');const stay=nearBottom(nb);const p=await fetchThread(activeCid).catch(()=>({ok:false}));if(p.ok)paintMessages(p,stay)},3000)}` +
@@ -538,6 +540,7 @@ function chatAdminPage(convs: any[], csrf: string): string {
     `function stagePhotos(input){const files=input.files;if(!files||!files.length||!activeCid)return;for(let k=0;k<files.length;k++){const f=files[k];if(f.type&&f.type.indexOf('image/')!==0)continue;pendingPhotos.push({file:f,url:URL.createObjectURL(f)})}input.value='';renderPending()}` +
     `function removePhoto(i){if(pendingPhotos[i]&&pendingPhotos[i].url){try{URL.revokeObjectURL(pendingPhotos[i].url)}catch(e){}}pendingPhotos.splice(i,1);renderPending()}` +
     `async function sendMsg(){const ta=document.getElementById('cmsg');const text=ta?ta.value.trim():'';if(!activeCid)return;if(!pendingPhotos.length&&!text)return;const btn=document.getElementById('csend');const old=btn.textContent;btn.textContent='Sending…';btn.disabled=true;let failed='';try{if(text){const r=await fetch(location.pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'send-chat-message',clientId:activeCid,text,_csrf:window.__csrf})});const j=await r.json();if(!j.ok)failed=(j&&j.error)||'Request failed'}if(!failed&&pendingPhotos.length){for(let k=0;k<pendingPhotos.length;k++){const fd=new FormData();fd.append('action','send-chat-photo');fd.append('clientId',activeCid);fd.append('_csrf',window.__csrf);fd.append('photo',pendingPhotos[k].file);const r=await fetch(location.pathname,{method:'POST',body:fd});const j=await r.json();if(!j.ok){failed=(j&&j.error)||'Request failed';break}}}if(failed){bell(false,failed)}else{if(ta)ta.value='';for(let k=0;k<pendingPhotos.length;k++){if(pendingPhotos[k].url){try{URL.revokeObjectURL(pendingPhotos[k].url)}catch(e){}}}pendingPhotos=[];renderPending();bell(true,'✓ Sent');await fetchThreadAndPaint(activeCid,true)}}catch(e){bell(false,'Network error')}btn.textContent=old;btn.disabled=false}` +
+    `async function delMessage(seq){if(!activeCid||!seq)return;if(!confirm("Delete this message? It will disappear from the customer's screen and from the history."))return;const body={action:'delete-message',clientId:activeCid,seq,_csrf:window.__csrf};try{const r=await fetch(location.pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(j.ok){bell(true,'✓ Message deleted');await fetchThreadAndPaint(activeCid,false)}else{bell(false,(j&&j.error)||'Request failed')}}catch(e){bell(false,'Network error')}}` +
     ``;
 
   return (
@@ -804,6 +807,7 @@ export async function onRequestPost(context: any): Promise<Response> {
     if (!cid) return json({ ok: true, messages: [], meta: null, clientId: null });
     let messages: unknown[] = [];
     let meta: unknown = null;
+    let clientTyping = false;
     try {
       const chatId = env.CHAT_ROOM.idFromName("chat:" + cid);
       const stub = env.CHAT_ROOM.get(chatId);
@@ -811,10 +815,11 @@ export async function onRequestPost(context: any): Promise<Response> {
       const data = await res.json().catch(() => null);
       messages = data && Array.isArray((data as any).messages) ? (data as any).messages : [];
       meta = data ? (data as any).meta ?? null : null;
+      clientTyping = data ? !!((data as any).clientTyping) : false;
     } catch {
       return json({ ok: false, error: "chat_unreachable" }, 200);
     }
-    return json({ ok: true, messages, meta, clientId: cid, visitor, orderNumber });
+    return json({ ok: true, messages, meta, clientId: cid, visitor, orderNumber, clientTyping });
   }
 
   // ── Actions du CHAT (Phase 1) : répondre texte/photo + typing, depuis la page. ──
@@ -855,6 +860,25 @@ export async function onRequestPost(context: any): Promise<Response> {
     const r = await pushToChat(env, cid, { image: "/chatimg/" + key, text: text || undefined });
     if (!r.ok) return json({ ok: false, error: r.error }, 200);
     return json({ ok: true, msg: "Photo sent to the customer." });
+  }
+  if (action === "delete-message") {
+    const cid = field("clientId");
+    const seq = Number(field("seq"));
+    if (!cid) return json({ ok: false, error: "missing_client_id" }, 400);
+    if (!Number.isFinite(seq)) return json({ ok: false, error: "bad_seq" }, 400);
+    try {
+      const id = env.CHAT_ROOM.idFromName("chat:" + cid);
+      const stub = env.CHAT_ROOM.get(id);
+      const res = await stub.fetch("https://x/delete", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ seq }),
+      });
+      if (!res.ok) return json({ ok: false, error: "delete_failed_" + res.status }, 200);
+      return json({ ok: true, msg: "Message deleted — gone from the history and the customer's screen." });
+    } catch {
+      return json({ ok: false, error: "chat_unreachable" }, 200);
+    }
   }
 
   const orderId = String(body.orderId ?? "");
