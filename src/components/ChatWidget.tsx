@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MessageCircle, Send, X, Paperclip } from "lucide-react";
+import { MessageCircle, Send, X, Paperclip, Check, CheckCheck } from "lucide-react";
 import { TELEGRAM_HANDLE } from "@/lib/telegram";
 import {
   CHAT_ORDER_EVENT,
@@ -22,7 +22,8 @@ type ChatMsg = {
 type ServerFrame =
   | { type: "history"; messages: ChatMsg[] }
   | { type: "message"; message: ChatMsg }
-  | { type: "typing"; active: boolean };
+  | { type: "typing"; active: boolean }
+  | { type: "read"; upto: number };
 
 type Status = "idle" | "connecting" | "open" | "reconnecting" | "offline";
 
@@ -35,6 +36,9 @@ export function ChatWidget() {
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [input, setInput] = useState("");
   const [adminTyping, setAdminTyping] = useState(false);
+  // Étape 2 — réception : jusqu'à quel seq le message client est confirmé reçu
+  // chez l'admin (seuil → ses messages passent à la double coche).
+  const [readUpto, setReadUpto] = useState(0);
 
   const wsRef = useRef<WebSocket | null>(null);
   const shouldConnectRef = useRef(false);
@@ -82,6 +86,8 @@ export function ChatWidget() {
           setAdminTyping(true);
           if (typingClearRef.current) clearTimeout(typingClearRef.current);
           typingClearRef.current = setTimeout(() => setAdminTyping(false), 30000);
+        } else if (d.type === "read") {
+          setReadUpto((u) => Math.max(u, d.upto));
         } else if (d.type === "history") {
           setMessages(d.messages || []);
           setAdminTyping(false);
@@ -381,10 +387,16 @@ export function ChatWidget() {
                       m.text
                     )}
                     <span
-                      className={`block mt-1 text-[10px] ${
+                      className={`block mt-1 text-[10px] flex items-center gap-1 ${
                         mine ? "text-white/60" : "text-[#9E9E9E]"
                       }`}
                     >
+                      {mine &&
+                        (m.seq <= readUpto ? (
+                          <CheckCheck className="h-3 w-3 text-[#B7F0C8]" />
+                        ) : (
+                          <Check className="h-3 w-3" />
+                        ))}
                       {new Date(m.at).toLocaleTimeString("en-AU", {
                         hour: "2-digit",
                         minute: "2-digit",
