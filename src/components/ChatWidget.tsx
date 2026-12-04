@@ -74,8 +74,27 @@ export function ChatWidget() {
   const typingSentRef = useRef(false);
   const typingStopRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Étape 1 (Option B) : « Support is typing… » côté client quand l'admin appuie
-  // sur ↩️ Reply — auto-effacement après ~30 s (ou dès qu'une réponse arrive).
+  // sur ↩️ Reply — auto-effacement après 2 min (ou dès qu'une réponse arrive).
+  // ⚠️ On garde une DEADLINE (horodatage) plutôt qu'un simple booléen pour que le
+  // statut SURVIVE à la fermeture/réouverture du chat : à la reconnexion (frame
+  // "history") on RESTAURE "Support is typing…" tant que la fenêtre des 2 min n'est
+  // pas écoulée, au lieu de l'effacer aveuglément.
   const typingClearRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const typingUntilRef = useRef(0); // timestamp (ms) de fin de la fenêtre de frappe
+
+  const scheduleTypingClear = useCallback(() => {
+    if (typingClearRef.current) clearTimeout(typingClearRef.current);
+    const remaining = typingUntilRef.current - Date.now();
+    if (remaining <= 0) {
+      setAdminTyping(false);
+      typingClearRef.current = null;
+    } else {
+      const apply = () => scheduleTypingClearRef.current();
+      typingClearRef.current = setTimeout(apply, remaining);
+    }
+  }, []);
+  const scheduleTypingClearRef = useRef(scheduleTypingClear);
+  scheduleTypingClearRef.current = scheduleTypingClear;
   // Règle 28/11 : le chat s'est ouvert parce que le client vient de passer une
   // commande → en le quittant, il est renvoyé vers la boutique (plus de popup
   // Telegram qui survit, Telegram minimisé au maximum).
@@ -103,24 +122,29 @@ export function ChatWidget() {
       try {
         const d = JSON.parse(String(e.data)) as ServerFrame;
         if (d.type === "typing" && d.active) {
+          typingUntilRef.current = Date.now() + 120000;
           setAdminTyping(true);
-          if (typingClearRef.current) clearTimeout(typingClearRef.current);
-          typingClearRef.current = setTimeout(() => setAdminTyping(false), 120000);
+          scheduleTypingClearRef.current();
         } else if (d.type === "read") {
           setReadUpto((u) => Math.max(u, d.upto));
         } else if (d.type === "history") {
           setMessages(d.messages || []);
-          setAdminTyping(false);
-          if (typingClearRef.current) {
-            clearTimeout(typingClearRef.current);
-            typingClearRef.current = null;
-          }
+          // Réouverture du chat : on RESTAURE "Support is typing…" si la fenêtre
+          // des 2 min n'est pas finie (au lieu de l'effacer aveuglément au reconnect).
+          if (Date.now() >= typingUntilRef.current) setAdminTyping(false);
+          else setAdminTyping(true);
+          scheduleTypingClearRef.current();
         } else if (d.type === "message" && d.message) {
           setMessages((m) => [...m, d.message]);
-          setAdminTyping(false);
-          if (typingClearRef.current) {
-            clearTimeout(typingClearRef.current);
-            typingClearRef.current = null;
+          // Une vraie réponse de l'admin met fin à "typing". Les messages du client
+          // (écho de ses propres envois) ne l'interrompent pas.
+          if (d.message.from === "admin") {
+            typingUntilRef.current = 0;
+            setAdminTyping(false);
+            if (typingClearRef.current) {
+              clearTimeout(typingClearRef.current);
+              typingClearRef.current = null;
+            }
           }
         }
       } catch {
@@ -478,7 +502,7 @@ export function ChatWidget() {
                 </h3>
                 <p className="mt-1.5 text-[13px] text-[#6E6E73] leading-snug">
                   Turn on notifications so you don&apos;t miss our reply — even if you leave
-                  the site. Like WhatsApp, a notification appears on your phone or computer.
+                  the site. A notification appears on your phone or computer.
                 </p>
                 <button
                   type="button"
