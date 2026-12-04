@@ -12,7 +12,6 @@ import {
 } from "@/lib/chat";
 import {
   ensurePushSubscription,
-  getPushState,
   type PushState,
 } from "@/lib/push";
 
@@ -162,20 +161,6 @@ export function ChatWidget() {
     void ensurePushSubscription(clientId, emailRef.current || undefined).then(
       (s) => setPushState((prev) => (prev === "granted" ? prev : s)),
     );
-  }, [clientId]);
-
-  // Recontrôle l'autorisation (ex. après que le client l'a réactivée dans les
-  // réglages du navigateur). Si "default" → relance la demande native ; sinon on
-  // met juste l'état à jour. Un navigateur ne permet PAS de relancer un « Bloquer ».
-  const recheckPush = useCallback(() => {
-    const st = getPushState();
-    if (st === "default") {
-      void ensurePushSubscription(clientId, emailRef.current || undefined).then(
-        (s) => setPushState((prev) => (prev === "granted" ? prev : s)),
-      );
-    } else {
-      setPushState(st);
-    }
   }, [clientId]);
 
   const openPanel = useCallback(() => {
@@ -440,29 +425,12 @@ export function ChatWidget() {
             </button>
           </div>
 
-          {/* ÉTAPE 6 — le client a le navigateur qui bloque les notifications : on ne peut
-             pas redemander (règle navigateur) → instructions + recheck. */}
+          {/* ÉTAPE 6 — navigateur qui bloque les notifications : message court et humain,
+             sans instructions techniques. Le popup natif a déjà été proposé. */}
           {pushState === "denied" && (
             <div className="px-3 py-2 bg-[#FFF7ED] border-b border-[#FEE2C4] text-[11.5px] text-[#7C2D12] leading-snug">
-              <p className="font-semibold">
-                Notifications are blocked in your browser — so we can&apos;t reach you off the site.
-              </p>
-              <p className="mt-1">
-                To allow: click the <b>padlock 🔒</b> (or site-info) icon in the address bar →{" "}
-                <b>Site settings</b> → <b>Notifications</b> → <b>Allow</b>.
-              </p>
-              <div className="mt-1.5 flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={recheckPush}
-                  className="inline-flex items-center rounded-lg bg-[#7C3AED] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#6d28d9]"
-                >
-                  Recheck — I&apos;ve allowed them
-                </button>
-                <span className="text-[10.5px] text-[#9A5517]">
-                  You&apos;ll still see our replies when you come back.
-                </span>
-              </div>
+              Browser notifications are off — so we can&apos;t ping you when you leave the site. You&apos;ll
+              still see our replies here when you come back.
             </div>
           )}
 
