@@ -26,21 +26,6 @@ type ServerFrame =
 
 type Status = "idle" | "connecting" | "open" | "reconnecting" | "offline";
 
-const STATUS_TEXT: Record<Status, string> = {
-  idle: "",
-  connecting: "Connecting…",
-  open: "We're here — a real person replies",
-  reconnecting: "Reconnecting…",
-  offline: "Offline — replies appear when you come back",
-};
-const STATUS_DOT: Record<Status, string> = {
-  idle: "bg-[#9E9E9E]",
-  connecting: "bg-amber-500 animate-pulse",
-  open: "bg-green-500",
-  reconnecting: "bg-amber-500 animate-pulse",
-  offline: "bg-[#9E9E9E]",
-};
-
 export function ChatWidget() {
   const clientId = useMemo(() => getClientId(), []);
   const visitorLabel = useMemo(() => getVisitorLabel(), []);
@@ -64,6 +49,9 @@ export function ChatWidget() {
   // l'admin en "typing…" via sendChatAction). Throttlé côté DO.
   const typingSentRef = useRef(false);
   const typingStopRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Étape 1 (Option B) : « Support is typing… » côté client quand l'admin appuie
+  // sur ↩️ Reply — auto-effacement après ~30 s (ou dès qu'une réponse arrive).
+  const typingClearRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Règle 28/11 : le chat s'est ouvert parce que le client vient de passer une
   // commande → en le quittant, il est renvoyé vers la boutique (plus de popup
   // Telegram qui survit, Telegram minimisé au maximum).
@@ -90,13 +78,24 @@ export function ChatWidget() {
     next.onmessage = (e) => {
       try {
         const d = JSON.parse(String(e.data)) as ServerFrame;
-        if (d.type === "typing") setAdminTyping(!!d.active);
-        else if (d.type === "history") {
+        if (d.type === "typing" && d.active) {
+          setAdminTyping(true);
+          if (typingClearRef.current) clearTimeout(typingClearRef.current);
+          typingClearRef.current = setTimeout(() => setAdminTyping(false), 30000);
+        } else if (d.type === "history") {
           setMessages(d.messages || []);
           setAdminTyping(false);
+          if (typingClearRef.current) {
+            clearTimeout(typingClearRef.current);
+            typingClearRef.current = null;
+          }
         } else if (d.type === "message" && d.message) {
           setMessages((m) => [...m, d.message]);
           setAdminTyping(false);
+          if (typingClearRef.current) {
+            clearTimeout(typingClearRef.current);
+            typingClearRef.current = null;
+          }
         }
       } catch {
         /* frame inconnue ignorée */
@@ -140,6 +139,10 @@ export function ChatWidget() {
     setOpen(false);
     shouldConnectRef.current = false;
     if (timerRef.current) clearTimeout(timerRef.current);
+    if (typingClearRef.current) {
+      clearTimeout(typingClearRef.current);
+      typingClearRef.current = null;
+    }
     try {
       wsRef.current?.close();
     } catch {
@@ -314,8 +317,17 @@ export function ChatWidget() {
             <div className="flex-1 min-w-0">
               <p className="font-bold text-[15px] leading-tight">Vape Spot — live chat</p>
               <p className="flex items-center gap-1.5 text-[12px] text-white/85 leading-tight mt-0.5">
-                <span className={`h-2 w-2 rounded-full ${STATUS_DOT[status]}`} />
-                {STATUS_TEXT[status] || "Tap to start a conversation"}
+                {adminTyping ? (
+                  <>
+                    <span className="h-2 w-2 rounded-full bg-green-300 animate-pulse" />
+                    Support is typing…
+                  </>
+                ) : (
+                  <>
+                    <span className="h-2 w-2 rounded-full bg-green-500" />
+                    Support online — a real person replies
+                  </>
+                )}
               </p>
             </div>
             <button

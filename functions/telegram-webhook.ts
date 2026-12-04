@@ -50,6 +50,21 @@ export async function onRequest(context: any): Promise<Response> {
         { expirationTtl: PENDING_TTL }
       );
     }
+    // Étape 1 (Option B) : l'admin appuie sur ↩️ Reply → d'office on diffuse
+    // « Support is typing… » au client (le DO pousse à sa WebSocket). Réponse
+    // terminale arrive juste après ; le widget s'auto-efface après ~30 s.
+    if (clientId) {
+      try {
+        const cid = env.CHAT_ROOM.idFromName("chat:" + clientId);
+        await env.CHAT_ROOM.get(cid).fetch("https://x/push", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ typing: true }),
+        });
+      } catch (e) {
+        console.error("[telegram-webhook] typing → DO échoué", String(e));
+      }
+    }
     // ferme le spinner du bouton + rappelle le geste
     await callBot(env, "answerCallbackQuery", {
       callback_query_id: cq.id,
