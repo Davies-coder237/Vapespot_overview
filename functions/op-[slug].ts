@@ -269,11 +269,11 @@ function pageShell(title: string, body: string, csrf: string): string {
     `.ti-last{font-size:12.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:8px}` +
     `.ti-unread{min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:var(--acc);color:#fff;font-size:10.5px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:0 0 auto}` +
     `.ti-flag{margin-top:3px;font-size:11px;color:var(--warn);font-weight:600;letter-spacing:.2px}` +
-    `.cthread{display:flex;flex-direction:column;min-width:0;background:var(--bg)}` +
+    `.cthread{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--bg)}` +
     `.cthread-empty{display:flex;align-items:center;justify-content:center;height:100%;}` +
     // Bulles flottantes façon WhatsApp : zone de messages sur fond lavande pleine
     // hauteur (pas de carte qui les enserre), ombres portées douces.
-    `.chat-body2{flex:1;overflow-y:auto;padding:18px 16px;display:flex;flex-direction:column;gap:10px;background:#ebe7f7}` +
+    `.chat-body2{flex:1;overflow-y:auto;padding:18px 16px;display:flex;flex-direction:column;gap:10px;background:#ebe7f7;min-height:0}` +
     `.chatrow{max-width:78%;padding:9px 12px;border-radius:16px;font-size:13.5px;line-height:1.45;white-space:pre-wrap;word-break:break-word;position:relative;box-shadow:0 1px 2px rgba(30,20,70,.06)}` +
     `.chatrow.me{align-self:flex-end;background:var(--acc);color:#fff;border-bottom-right-radius:5px}` +
     `.chatrow.them{align-self:flex-start;background:#fff;color:var(--txt);border-bottom-left-radius:5px}` +
