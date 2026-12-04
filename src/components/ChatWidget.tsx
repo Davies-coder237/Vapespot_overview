@@ -153,11 +153,23 @@ export function ChatWidget() {
   const scheduleReconnectRef = useRef(scheduleReconnect);
   scheduleReconnectRef.current = scheduleReconnect;
 
+  // ÉTAPE 6 — déclenche la demande d'autorisation de notifications Web Push.
+  // Appelé à CHAQUE moment d'ouverture du chat (bulle, bouton « Chat » du site,
+  // checkout, retour via une notification) : le clic = le déclencheur. Si le
+  // client a déjà autorisé → silencieux ; s'il a refusé → on n'importune plus.
+  const requestPush = useCallback(() => {
+    void ensurePushSubscription(clientId, emailRef.current || undefined).then(
+      (s) => setPushState((prev) => (prev === "granted" ? prev : s)),
+    );
+  }, [clientId]);
+
   const openPanel = useCallback(() => {
     setOpen(true);
     shouldConnectRef.current = true;
     openWsRef.current();
-  }, []);
+    // ÉTAPE 6 : le clic sur la BULLE du widget = aussi un déclencheur d'autorisation.
+    requestPush();
+  }, [requestPush]);
 
   const closePanel = useCallback(() => {
     setOpen(false);
@@ -205,11 +217,8 @@ export function ChatWidget() {
       setOpen(true);
       justPlacedRef.current = true; // le chat s'ouvre après une commande
       shouldConnectRef.current = true;
-      // ÉTAPE 6 : « Proceed to Checkout » = aussi la validation d'envoi des notifs
-      // (demande d'autorisation du navigateur + archivage de la souscription).
-      void ensurePushSubscription(clientId, d.email).then((s) =>
-        setPushState((prev) => (prev === "granted" ? prev : s)),
-      );
+      // ÉTAPE 6 : « Proceed to Checkout » = aussi la validation d'envoi des notifs.
+      requestPush();
       if (wsRef.current) {
         try {
           wsRef.current.close();
@@ -227,11 +236,8 @@ export function ChatWidget() {
       setOpen(true);
       shouldConnectRef.current = true;
       openWsRef.current();
-      // ÉTAPE 6 : le clic sur « Chat » (widget / boutons du site) = aussi le
-      // déclencheur de l'autorisation de notifications au client.
-      void ensurePushSubscription(clientId, emailRef.current || undefined).then(
-        (s) => setPushState((prev) => (prev === "granted" ? prev : s)),
-      );
+      // ÉTAPE 6 : le clic sur « Chat » (widget / boutons du site) = déclencheur.
+      requestPush();
     };
     window.addEventListener(CHAT_OPEN_EVENT, openH);
     // ÉTAPE 6 : une notification cliquée (« ?openChat=1 ») rouvre le site → quand
