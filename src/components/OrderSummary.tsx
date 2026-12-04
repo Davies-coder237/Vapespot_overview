@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { Send, ShieldAlert, Wallet, Landmark, Lock, Timer, Zap, Truck, MapPin, Bitcoin, Gift } from "lucide-react";
@@ -45,13 +45,32 @@ export function OrderSummary() {
   // Anti-doublon : si une commande a été passée il y a < 15 min (panier conservé),
   // on prévient le client avant qu'il ne valide une DEUXIÈME commande.
   const recentOrder = placedOrder ? null : getRecentOrder();
+  // Anti-doublon frontend : `submittingRef` (synchrone, réagit à un double-clic dans
+  // le même tick) bloque toute 2ᵉ soumission tant que la 1ʳᵉ est en vol. `submitting`
+  // (state) sert seulement à griser le bouton. `tokenRef` fournit le token
+  // d'idempotence serveur : STABLE pour cette tentative (un retry réseau renvoie le
+  // même token → le serveur refait la même commande, pas de doublon) et réinitialisé
+  // après succès pour que la prochaine commande ait un token neuf.
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const tokenRef = useRef<string | null>(null);
   const handlePlaceOrder = async () => {
     // Clic "Proceed to Checkout" = tentative de commande (Conv. 2 PopCash)
+    if (submittingRef.current) return;
     trackPopcashConversion(2);
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
       toast.error("Please enter your email address — we'll send your confirmation there.");
       return;
     }
+    // Token d'idempotence de cette tentative (voir commentaire au-dessus).
+    if (!tokenRef.current) {
+      tokenRef.current =
+        typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    }
+    submittingRef.current = true;
+    setSubmitting(true);
     // L'adresse de livraison ne bloque JAMAIS (règle 22/11) : peu importe ce
     // que le client tape — ou laisse vide — le clic avance. L'admin clarifie
     // par Telegram si besoin. On la transmet telle quelle au serveur.
@@ -61,6 +80,8 @@ export function OrderSummary() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           email,
+          // Token d'idempotence anti-doublon (serveur) — voir plus haut.
+          clientToken: tokenRef.current,
           // Identité du chat : clé opaque + label Visitor → le serveur pose le
           // bouton « ↩️ Reply » et la mention « Visitor NNNN » sur les notifs.
           clientId: getClientId(),
@@ -98,8 +119,14 @@ export function OrderSummary() {
         amount: typeof data.totalAud === "number" ? String(data.totalAud) : "",
       });
       toast.success(`Order ${data.orderNumber} placed — reply in the chat to confirm it.`);
+      // tentative réussie → le token ne doit plus servir (une future commande = nouveau token)
+      tokenRef.current = null;
     } catch {
+      // échec : le token RESTE → un retry renverra la même tentative, pas de doublon
       toast.error("We couldn't place your order right now. Please try again.");
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
   };
 
@@ -422,10 +449,11 @@ export function OrderSummary() {
         <button
           type="button"
           onClick={handlePlaceOrder}
-          className="flex items-center justify-center gap-2 w-full bg-black text-white py-4 text-[15px] font-semibold hover:bg-[#1a1a1a] transition-colors"
+          disabled={submitting}
+          className="flex items-center justify-center gap-2 w-full bg-black text-white py-4 text-[15px] font-semibold hover:bg-[#1a1a1a] transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
         >
           <Send className="h-4 w-4" />
-          Proceed to Checkout
+          {submitting ? "Placing your order…" : "Proceed to Checkout"}
         </button>
       ) : (
         <div className="w-full">

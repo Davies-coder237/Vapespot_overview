@@ -35,6 +35,7 @@ interface CheckoutBody {
   items?: unknown;
   clientId?: unknown;      // clé du chat (getClientId) — bouton Reply + rattachement
   visitorLabel?: unknown;  // « Visitor 3568 » — même personne qu'au début du chat
+  clientToken?: unknown;   // idempotence anti-doublon : token unique par tentative
 }
 
 function fail(msg: string, status = 400) {
@@ -62,6 +63,7 @@ export async function onRequestPost({ request, env }: any): Promise<Response> {
   // OPTIONNELS mais fortement recommandés → rattachement de la commande au chat.
   const clientId = String(body.clientId ?? "").trim().slice(0, 64);
   const visitorLabel = String(body.visitorLabel ?? "").trim().slice(0, 64);
+  const clientToken = String(body.clientToken ?? "").trim().slice(0, 64);
 
   if (!EMAIL_RE.test(email)) return fail("email_required");
 
@@ -94,7 +96,36 @@ export async function onRequestPost({ request, env }: any): Promise<Response> {
   // pas droit à l'arrondi 150 même si ceil la ferait passer à 150).
   totalAud = Math.ceil(totalAud);
 
-  // ── 2. Anti-spam : 10 commandes / 15 min / IP ────────────────────
+  // ── 2. IDEMPOTENCE anti-doublon ─────────────────────────────────
+  // Si le client (ou un retour réseau / double-clic / refresh après confirmation)
+  // renvoie la MÊME tentative de checkout (même clientToken), on renvoie la
+  // commande DÉJÀ créée au lieu d'en fabriquer une nouvelle → fini le
+  // double/triple/quadruple VS-XXXX reçu par l'admin. Vérifiée AVANT le
+  // rate-limit pour ne pas consommer le budget IP sur un simple retry.
+  if (clientToken) {
+    const mapped = ((await env.VAPESPOT_ORDERS.get("checkout-token:" + clientToken)) ?? "") as string;
+    if (mapped) {
+      try {
+        const existing = JSON.parse(((await env.VAPESPOT_ORDERS.get(mapped)) ?? "null") as string) as any;
+        if (existing && existing.status) {
+          return new Response(
+            JSON.stringify({
+              orderNumber: mapped,
+              totalAud: existing.totalAud,
+              warehouseCity: existing.warehouseCity,
+              message: "order_created",
+              duplicate: true,
+            }),
+            { status: 200, headers: { "content-type": "application/json; charset=utf-8" } }
+          );
+        }
+      } catch {
+        /* mapping présent mais commande injoignable → on laisse repartir */
+      }
+    }
+  }
+
+  // ── 2b. Anti-spam : 10 commandes / 15 min / IP ───────────────────
   const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
   const rateKey = "checkout-ratelimit:" + ip;
   const hitRaw = await env.VAPESPOT_ORDERS.get(rateKey);
@@ -160,6 +191,10 @@ export async function onRequestPost({ request, env }: any): Promise<Response> {
     route,
   });
   await putOrder(env, order);
+  // Mémorise le token → ordre (24 h) pour dédoublonner les retries de CETTE durée.
+  if (clientToken) {
+    await env.VAPESPOT_ORDERS.put("checkout-token:" + clientToken, order.id, { expirationTtl: 24 * 3600 });
+  }
 
   // ── 6. AUCUN email client ici (supprimé 20/11) ────────────────────
   // Le client ne reçoit RIEN tant que l'admin n'a pas saisi les moyens
