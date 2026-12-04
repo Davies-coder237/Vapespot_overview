@@ -10,6 +10,10 @@ import {
   getVisitorLabel,
   saveOrderStamp,
 } from "@/lib/chat";
+import {
+  ensurePushSubscription,
+  type PushState,
+} from "@/lib/push";
 
 // ── types du protocole (miroir du DO) ──
 type ChatMsg = {
@@ -47,6 +51,12 @@ export function ChatWidget() {
   // Étape 2 — réception : jusqu'à quel seq le message client est confirmé reçu
   // chez l'admin (seuil → ses messages passent à la double coche).
   const [readUpto, setReadUpto] = useState(0);
+  // ÉTAPE 6 — état de la permission de notification (pour la bannière d'explication).
+  const [pushState, setPushState] = useState<PushState>(
+    typeof window !== "undefined" && "Notification" in window
+      ? Notification.permission
+      : "unsupported",
+  );
 
   const wsRef = useRef<WebSocket | null>(null);
   const shouldConnectRef = useRef(false);
@@ -195,6 +205,11 @@ export function ChatWidget() {
       setOpen(true);
       justPlacedRef.current = true; // le chat s'ouvre après une commande
       shouldConnectRef.current = true;
+      // ÉTAPE 6 : « Proceed to Checkout » = aussi la validation d'envoi des notifs
+      // (demande d'autorisation du navigateur + archivage de la souscription).
+      void ensurePushSubscription(clientId, d.email).then((s) =>
+        setPushState((prev) => (prev === "granted" ? prev : s)),
+      );
       if (wsRef.current) {
         try {
           wsRef.current.close();
@@ -212,8 +227,27 @@ export function ChatWidget() {
       setOpen(true);
       shouldConnectRef.current = true;
       openWsRef.current();
+      // ÉTAPE 6 : le clic sur « Chat » (widget / boutons du site) = aussi le
+      // déclencheur de l'autorisation de notifications au client.
+      void ensurePushSubscription(clientId, emailRef.current || undefined).then(
+        (s) => setPushState((prev) => (prev === "granted" ? prev : s)),
+      );
     };
     window.addEventListener(CHAT_OPEN_EVENT, openH);
+    // ÉTAPE 6 : une notification cliquée (« ?openChat=1 ») rouvre le site → quand
+    // le widget se monte, s'il y a ce paramètre, on ouvre DIRECTEMENT le chat.
+    const params = new URLSearchParams(location.search);
+    if (params.has("openChat")) {
+      try {
+        history.replaceState(history.state, "", location.pathname + location.search.replace(/[?&]openChat(=[^&]*)?/, ""));
+      } catch {
+        /* ignoré */
+      }
+      reconnectAttemptRef.current = 0;
+      setOpen(true);
+      shouldConnectRef.current = true;
+      openWsRef.current();
+    }
     return () => {
       window.removeEventListener(CHAT_ORDER_EVENT, h);
       window.removeEventListener(CHAT_OPEN_EVENT, openH);
@@ -384,6 +418,16 @@ export function ChatWidget() {
               <X className="h-5 w-5" />
             </button>
           </div>
+
+          {/* ÉTAPE 6 — le client a refusé les notifications : courte explication,
+             sans le harceler (rien à cliquer, chois éclairé de sa part). */}
+          {pushState === "denied" && (
+            <div className="px-3 py-2 bg-[#FFF7ED] border-b border-[#FEE2C4] text-[11.5px] text-[#7C2D12] leading-snug">
+              Notifications are off — so we can&apos;t reach you if you leave the site. You&apos;ll see
+              our replies when you come back. To receive them, allow notifications in your browser
+              settings.
+            </div>
+          )}
 
           <div ref={listRef} className="flex-1 overflow-y-auto bg-[#FAFAFA] px-3 py-4 space-y-3">
             {messages.length === 0 && (

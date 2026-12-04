@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { RouterProvider } from "@tanstack/react-router";
 import { getRouter } from "./router";
 import { captureClickId } from "./lib/storage";
+import { registerPushWorker } from "./lib/push";
 import "./styles.css";
 
 // Marque le DOM comme « JS actif » → css `html.js .seo-block.seo-dupe{display:none}`
@@ -18,6 +19,10 @@ window.addEventListener("beforeinstallprompt", (e) => e.preventDefault());
 // AVANT toute navigation SPA qui retirerait le paramètre d'URL.
 // Le clickid est ainsi gardé en localStorage pour le conversion tracker.
 captureClickId();
+
+// ÉTAPE 6 — enregistre le service worker des notifications Web Push (une seule fois).
+// L'autorisation, elle, n'est demandée qu'à l'ouverture du chat / au checkout.
+registerPushWorker();
 
 const router = getRouter();
 
