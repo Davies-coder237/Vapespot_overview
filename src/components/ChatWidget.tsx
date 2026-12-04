@@ -35,6 +35,9 @@ export function ChatWidget() {
   const [status, setStatus] = useState<Status>("idle");
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [input, setInput] = useState("");
+  // ÉTAPE 4 : photo en 2 temps — l'image choisie est étagée en aperçu (vignette + ✕),
+  // PAS envoyée ; elle part quand le client tape Envoyer, avec une légende optionnelle.
+  const [stagedImage, setStagedImage] = useState<{ url: string; file: File } | null>(null);
   const [adminTyping, setAdminTyping] = useState(false);
   // Étape 2 — réception : jusqu'à quel seq le message client est confirmé reçu
   // chez l'admin (seuil → ses messages passent à la double coche).
@@ -143,6 +146,11 @@ export function ChatWidget() {
 
   const closePanel = useCallback(() => {
     setOpen(false);
+    // ÉTAPE 4 : libère l'aperçu photo si on ferme le chat (évite une fuite mémoire).
+    setStagedImage((s) => {
+      if (s) URL.revokeObjectURL(s.url);
+      return null;
+    });
     shouldConnectRef.current = false;
     if (timerRef.current) clearTimeout(timerRef.current);
     if (typingClearRef.current) {
@@ -251,13 +259,11 @@ export function ChatWidget() {
   };
 
   const send = () => {
-    const text = input.trim();
-    if (!text) return;
     const ws = wsRef.current;
     if (!ws || ws.readyState !== 1) {
       setStatus("offline");
       openWsRef.current();
-      return; // on garde le texte, l'utilisateur peut renvoyer
+      return; // on garde le contenu, l'utilisateur peut renvoyer
     }
     // Coupe la frappe avant d'envoyer (sinon la pastille continuerait après le message).
     if (typingStopRef.current) {
@@ -272,6 +278,34 @@ export function ChatWidget() {
         /* ignoré */
       }
     }
+    // ÉTAPE 4 : photo en 2 temps — envoie la photo étagée + sa légende (si saisie).
+    if (stagedImage) {
+      const caption = input.trim();
+      const url = stagedImage.url;
+      const bytesP = stagedImage.file.arrayBuffer();
+      setStagedImage(null);
+      setInput("");
+      URL.revokeObjectURL(url);
+      try {
+        ws.send(JSON.stringify({ kind: "imageText", text: caption }));
+      } catch {
+        /* ignoré */
+      }
+      bytesP
+        .then((buf) => {
+          try {
+            ws.send(buf);
+          } catch {
+            /* ignoré */
+          }
+        })
+        .catch(() => {
+          /* lecture fichier impossible — ignoré */
+        });
+      return;
+    }
+    const text = input.trim();
+    if (!text) return;
     ws.send(JSON.stringify({ kind: "text", text }));
     setInput("");
   };
@@ -280,21 +314,21 @@ export function ChatWidget() {
     const f = e.target.files?.[0];
     e.target.value = "";
     if (!f) return;
-    const ws = wsRef.current;
-    if (!ws || ws.readyState !== 1) {
-      setStatus("offline");
-      openWsRef.current();
-      return;
-    }
-    // ÉTAPE 5 : envoie les octets de l'image en message binaire sur la WebSocket →
-    // le DO stocke + relaie (sendPhoto) + diffuse. Le client verra sa photo
-    // remonter (broadcast {kind:"image"}) juste après.
+    // ÉTAPE 4 : envoi en 2 temps — on n'envoie PAS la photo à la sélection, on
+    // l'étage en aperçu. L'envoi part quand le client tape Envoyer, avec une
+    // légende optionnelle.
+    if (stagedImage) URL.revokeObjectURL(stagedImage.url);
     try {
-      const buf = await f.arrayBuffer();
-      ws.send(buf);
+      setStagedImage({ url: URL.createObjectURL(f), file: f });
     } catch {
-      /* lecture fichier impossible — ignoré */
+      /* création de l'aperçu impossible — ignoré */
     }
+  };
+
+  const cancelImage = () => {
+    if (stagedImage) URL.revokeObjectURL(stagedImage.url);
+    setStagedImage(null);
+    setInput("");
   };
 
   return (
@@ -451,6 +485,27 @@ export function ChatWidget() {
           </div>
 
           <div className="border-t border-[#E8E8E8] bg-white px-3 py-2.5 md:rounded-b-2xl">
+            {/* ÉTAPE 4 : aperçu de la photo étagée, PAS encore envoyée */}
+            {stagedImage && (
+              <div className="mb-2 flex items-center gap-2">
+                <img
+                  src={stagedImage.url}
+                  alt="Photo preview"
+                  className="h-12 w-12 rounded-lg border border-[#E8E8E8] object-cover"
+                />
+                <span className="flex-1 text-[12px] text-[#6E6E73]">
+                  Photo ready — tap send to share it
+                </span>
+                <button
+                  type="button"
+                  aria-label="Remove photo"
+                  onClick={cancelImage}
+                  className="shrink-0 rounded-full p-1.5 text-[#7C3AED] hover:bg-[#F0EEFF]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            )}
             <div className="flex items-end gap-2">
               <input
                 type="file"
@@ -480,16 +535,16 @@ export function ChatWidget() {
                   }
                 }}
                 rows={1}
-                placeholder="Type a message…"
+                placeholder={stagedImage ? "Add a caption…" : "Type a message…"}
                 className="flex-1 resize-none rounded-xl border border-[#E8E8E8] bg-[#FAFAFA] px-3 py-2 text-[13.5px] text-black placeholder:text-[#9E9E9E] focus:outline-none focus:border-[#7C3AED]"
               />
               <button
                 type="button"
                 aria-label="Send"
                 onClick={send}
-                disabled={!input.trim()}
+                disabled={!input.trim() && !stagedImage}
                 className={`shrink-0 rounded-full p-2.5 transition-colors ${
-                  input.trim()
+                  input.trim() || stagedImage
                     ? "bg-[#7C3AED] text-white hover:bg-[#6d28d9]"
                     : "bg-[#E8E8E8] text-[#9E9E9E] cursor-not-allowed"
                 }`}
