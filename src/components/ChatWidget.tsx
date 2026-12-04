@@ -279,8 +279,9 @@ export function ChatWidget() {
         /* ignoré */
       }
     }
-    // ÉTAPE 4 : photo(s) en 2 temps — envoie les images étagées (+ légende sur la
-    // 1re). Order préservé (Promise.all garde l'ordre) et envois synchrones.
+    // ÉTAPE 4 : photo(s) en 2 temps — envoie les images étagées. La légende saisie
+    // (si présente) accompagne CHAQUE photo : quel que soit le nombre choisi,
+    // le texte part bien (corrigé : avant, il ne partait que sur la 1re).
     if (stagedImages.length > 0) {
       const caption = input.trim();
       const urls = stagedImages.map((s) => s.url);
@@ -288,7 +289,7 @@ export function ChatWidget() {
         .then((bufs) => {
           stagedImages.forEach((img, i) => {
             try {
-              ws.send(JSON.stringify({ kind: "imageText", text: i === 0 ? caption : "" }));
+              ws.send(JSON.stringify({ kind: "imageText", text: caption }));
             } catch {
               /* ignoré */
             }
@@ -431,21 +432,25 @@ export function ChatWidget() {
                         {m.text ? (
                           <p className="mt-1.5 text-[13px] flex items-end justify-end gap-1.5">
                             <span className="flex-1">{m.text}</span>
-                            {mine && (
-                              <span className="shrink-0 text-[10px] leading-none text-white/70">
-                                {timeStr}
-                              </span>
-                            )}
-                            {receipt}
-                          </p>
-                        ) : mine ? (
-                          <p className="mt-1 flex items-center justify-end gap-1">
-                            <span className="text-[10px] leading-none text-white/70">
+                            <span
+                              className={`shrink-0 text-[10px] leading-none ${
+                                mine ? "text-white/70" : "text-[#9E9E9E]"
+                              }`}
+                            >
                               {timeStr}
                             </span>
                             {receipt}
                           </p>
-                        ) : null}
+                        ) : (
+                          <div
+                            className={`mt-1 flex items-center justify-end gap-1 text-[10px] leading-none ${
+                              mine ? "text-white/70" : "text-[#9E9E9E]"
+                            }`}
+                          >
+                            {timeStr}
+                            {receipt}
+                          </div>
+                        )}
                       </>
                     ) : (
                       <div className="flex items-end gap-1.5">
@@ -454,18 +459,15 @@ export function ChatWidget() {
                         >
                           {m.text}
                         </span>
-                        {mine && (
-                          <span className="shrink-0 text-[10px] leading-none text-white/70">
-                            {timeStr}
-                          </span>
-                        )}
+                        <span
+                          className={`shrink-0 text-[10px] leading-none ${
+                            mine ? "text-white/70" : "text-[#9E9E9E]"
+                          }`}
+                        >
+                          {timeStr}
+                        </span>
                         {receipt}
                       </div>
-                    )}
-                    {!mine && (
-                      <span className="block mt-1 text-[10px] text-[#9E9E9E]">
-                        {timeStr}
-                      </span>
                     )}
                   </div>
                 </div>
