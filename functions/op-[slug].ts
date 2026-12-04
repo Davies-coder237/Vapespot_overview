@@ -103,7 +103,7 @@ function sidebarHTML(section: "orders" | "chat", activeStatus: string, counts: R
       `</a>`;
   };
   return (
-    `<aside class="sidebar">` +
+    `<aside class="sidebar" id="sidebar">` +
     `<div class="sb-brand"><span class="sb-dot"></span><span class="sb-name">Vape Spot</span><span class="sb-sub">Admin</span></div>` +
     `<nav class="sb-group">` +
     item("?", "🛍️", "Commandes", section === "orders" && activeStatus === "", undefined) +
@@ -174,11 +174,12 @@ function pageShell(title: string, body: string, csrf: string): string {
     `.sb-empty{font-size:13px;color:var(--mut);padding:10px 12px;font-style:italic}` +
     `.sb-foot{margin-top:auto;padding-top:10px;border-top:1px solid var(--edge)}` +
     `.main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:100vh}` +
-    // Header en haut (titre + sous-titre), aligné avec le contenu.
-    `.topbar{display:flex;align-items:center;gap:14px;padding:20px 26px 6px}` +
-    `.topbar h1{font-size:21px;margin:0;font-weight:800;letter-spacing:.2px}` +
-    `.topbar .sub{color:var(--mut);font-size:12.5px;margin-top:3px}` +
-    `.topbar .burger{display:none;background:transparent;border:1px solid var(--edge);border-radius:9px;width:38px;height:38px;font-size:18px;cursor:pointer;color:var(--txt)}` +
+    // Header d'app en haut : bandeau fixe, fond blanc, bordure basse, dot violet.
+    `.topbar{position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:12px;padding:14px 26px;background:rgba(255,255,255,.94);backdrop-filter:blur(6px);border-bottom:1px solid var(--edge)}` +
+    `.topbar .tb-dot{width:11px;height:11px;border-radius:99px;background:var(--acc);flex:0 0 auto}` +
+    `.topbar h1{font-size:19px;margin:0;font-weight:800;letter-spacing:.2px;line-height:1.2}` +
+    `.topbar .sub{color:var(--mut);font-size:12.5px;margin-top:2px;line-height:1.35}` +
+    `.topbar .burger{display:none;background:transparent;border:1px solid var(--edge);border-radius:9px;width:38px;height:38px;font-size:18px;cursor:pointer;color:var(--txt);flex:0 0 auto}` +
     `.content{padding:12px 26px 92px;flex:1;max-width:1180px;width:100%}` +
     // Barre basse fixe à 3 boutons (Commandes · Chat · Telegram).
     `.bottombar{position:fixed;left:0;right:0;bottom:0;z-index:30;background:#fff;border-top:1px solid var(--edge);display:flex;justify-content:center;gap:6px;padding:8px;padding-bottom:calc(8px + env(safe-area-inset-bottom,0px))}` +
@@ -225,10 +226,9 @@ function pageShell(title: string, body: string, csrf: string): string {
     `.mgroup+.mgroup{margin-top:10px}` +
     `.mhead{font-weight:800;font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--acc);margin-bottom:2px}` +
     `.f2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}` +
-    `.filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;align-items:center}` +
-    `.filters .fbtn{background:#fff;border:1px solid var(--edge);color:var(--mut);border-radius:99px;padding:6px 14px;font-size:12px;font-weight:700;cursor:pointer}` +
-    `.filters .fbtn.on{background:var(--acc);color:#fff;border-color:var(--acc)}` +
     `.pager{display:flex;gap:10px;align-items:center;justify-content:center;margin-top:18px;color:var(--mut);font-size:13px}` +
+    `.pager .pg-btn{background:#fff;border:1px solid var(--edge);color:var(--txt);border-radius:99px;padding:7px 15px;font-size:12.5px;font-weight:700;cursor:pointer}` +
+    `.pager .pg-btn:hover{background:var(--hover)}` +
     `@media(max-width:480px){.f2{grid-template-columns:1fr}}` +
     `@media(min-width:760px){.grid{grid-template-columns:1fr 1fr}}` +
     `.chat-ovl{position:fixed;inset:0;background:rgba(22,18,34,.5);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}` +
@@ -536,20 +536,13 @@ const DEFAULT_STATUSES = new Set(["pending_payment"]);
 
 const PAGE_SIZE = 20;
 
-function filterBar(active: string): string {
-  const raw = active === "all" || active === "" ? "all" : active;
-  const chip = (f: StatusFilter) =>
-    `<a class="fbtn${f.value === raw ? " on" : ""}" href="?status=${encodeURIComponent(f.value)}">${escapeHtml(f.label)}</a>`;
-  return `<div class="filters">${STATUS_FILTERS.map(chip).join("")}</div>`;
-}
-
 function pager(page: number, pages: number, status: string): string {
   if (pages <= 1) return "";
   const s = status === "" ? "all" : status;
   const link = (n: number, label: string, disabled: boolean) =>
     disabled
-      ? `<span style="opacity:.4">${label}</span>`
-      : `<a class="fbtn" href="?status=${encodeURIComponent(s)}&page=${n}" style="text-decoration:none">${label}</a>`;
+      ? `<span class="pg-btn" style="opacity:.4">${label}</span>`
+      : `<a class="pg-btn" href="?status=${encodeURIComponent(s)}&page=${n}" style="text-decoration:none">${label}</a>`;
   return (
     `<div class="pager">` +
     link(page - 1, "‹ Prev", page <= 1) +
@@ -679,7 +672,7 @@ function chatAdminPage(convs: any[], csrf: string, chatCount: number): string {
       "VapeSpot Admin",
       sidebarHTML("chat", "", counts, chatCount) +
         `<div class="main">` +
-        `<header class="topbar"><button class="burger" onclick="toggleSidebar()">☰</button>` +
+        `<header class="topbar"><button class="burger" onclick="toggleSidebar()">☰</button><span class="tb-dot"></span>` +
         `<div><h1>Chat</h1><div class="sub">${convs.length} conversation(s) · newest first · pick a thread, then reply from the page</div></div></header>` +
         `<div class="content">` +
         `<div class="banner" id="banner"></div>` +
@@ -720,11 +713,10 @@ function adminPage(orders: Order[], csrf: string, status: string, page: number, 
       "VapeSpot Admin",
       sidebarHTML("orders", status, counts, chatCount) +
         `<div class="main">` +
-        `<header class="topbar"><button class="burger" onclick="toggleSidebar()">☰</button>` +
+        `<header class="topbar"><button class="burger" onclick="toggleSidebar()">☰</button><span class="tb-dot"></span>` +
         `<div><h1>Commandes</h1><div class="sub">${escapeHtml(sub)} · ${PAGE_SIZE} per page</div></div></header>` +
         `<div class="content">` +
         `<div class="banner" id="banner"></div>` +
-        filterBar(status) +
         `<div id="cards">${cards}</div>` +
         pager(cur, pages, status) +
         `</div>` +
