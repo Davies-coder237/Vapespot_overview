@@ -57,6 +57,8 @@ export function ChatWidget() {
       ? Notification.permission
       : "unsupported",
   );
+  // ÉTAPE 6 — vrai/faux pour l'écran d'autorisation pleine écran (immanquable).
+  const [showPushPrompt, setShowPushPrompt] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
   const shouldConnectRef = useRef(false);
@@ -153,23 +155,51 @@ export function ChatWidget() {
   const scheduleReconnectRef = useRef(scheduleReconnect);
   scheduleReconnectRef.current = scheduleReconnect;
 
-  // ÉTAPE 6 — déclenche la demande d'autorisation de notifications Web Push.
-  // Appelé à CHAQUE moment d'ouverture du chat (bulle, bouton « Chat » du site,
-  // checkout, retour via une notification) : le clic = le déclencheur. Si le
-  // client a déjà autorisé → silencieux ; s'il a refusé → on n'importune plus.
-  const requestPush = useCallback(() => {
+  // ÉTAPE 6 — écran d'autorisation visible : au lieu du popup natif (discret, le
+  // navigateur le place où il veut), on montre NOS modal pleine écran, centré et
+  // immanquable, avec un bouton « Activer ». Le clic déclenche le popup natif.
+  // Ne s'affiche que si l'autorisation est encore "default" ET pas refusée cette
+  // session (sessionStorage, pour ne pas harceler).
+  const shouldAskPush = () => {
+    if (typeof window === "undefined" || !("Notification" in window)) return false;
+    if (Notification.permission !== "default") return false;
+    try {
+      return sessionStorage.getItem("vape:pushdismiss") !== "1";
+    } catch {
+      return true;
+    }
+  };
+  // À chaque ouverture du chat : si l'autorisation est à décider, on montre le modal.
+  const maybePromptPush = useCallback(() => {
+    if (shouldAskPush()) setShowPushPrompt(true);
+  }, []);
+
+  // « Activer les notifications » cliqué → demande native du navigateur (le popup
+  // à 2 choix suit immédiatement), puis on archive la souscription si accordée.
+  const turnOnPush = useCallback(() => {
+    setShowPushPrompt(false);
     void ensurePushSubscription(clientId, emailRef.current || undefined).then(
       (s) => setPushState((prev) => (prev === "granted" ? prev : s)),
     );
   }, [clientId]);
 
+  // « Plus tard » cliqué → on ferme et on ne re-demandera plus cette session.
+  const notNowPush = useCallback(() => {
+    setShowPushPrompt(false);
+    try {
+      sessionStorage.setItem("vape:pushdismiss", "1");
+    } catch {
+      /* ignoré */
+    }
+  }, []);
+
   const openPanel = useCallback(() => {
     setOpen(true);
     shouldConnectRef.current = true;
     openWsRef.current();
-    // ÉTAPE 6 : le clic sur la BULLE du widget = aussi un déclencheur d'autorisation.
-    requestPush();
-  }, [requestPush]);
+    // ÉTAPE 6 : le clic sur la BULLE du widget ouvre le chat + propose les notifs.
+    maybePromptPush();
+  }, [maybePromptPush]);
 
   const closePanel = useCallback(() => {
     setOpen(false);
@@ -217,8 +247,8 @@ export function ChatWidget() {
       setOpen(true);
       justPlacedRef.current = true; // le chat s'ouvre après une commande
       shouldConnectRef.current = true;
-      // ÉTAPE 6 : « Proceed to Checkout » = aussi la validation d'envoi des notifs.
-      requestPush();
+      // ÉTAPE 6 : « Proceed to Checkout » = ouvre le chat + propose les notifs.
+      maybePromptPush();
       if (wsRef.current) {
         try {
           wsRef.current.close();
@@ -236,8 +266,8 @@ export function ChatWidget() {
       setOpen(true);
       shouldConnectRef.current = true;
       openWsRef.current();
-      // ÉTAPE 6 : le clic sur « Chat » (widget / boutons du site) = déclencheur.
-      requestPush();
+      // ÉTAPE 6 : le clic sur « Chat » (widget / boutons du site) propose les notifs.
+      maybePromptPush();
     };
     window.addEventListener(CHAT_OPEN_EVENT, openH);
     // ÉTAPE 6 : une notification cliquée (« ?openChat=1 ») rouvre le site → quand
@@ -431,6 +461,40 @@ export function ChatWidget() {
             <div className="px-3 py-2 bg-[#FFF7ED] border-b border-[#FEE2C4] text-[11.5px] text-[#7C2D12] leading-snug">
               Browser notifications are off — so we can&apos;t ping you when you leave the site. You&apos;ll
               still see our replies here when you come back.
+            </div>
+          )}
+
+          {/* ÉTAPE 6 — écran d'autorisation pleine ÉCRAN, centré, immanquable. Le popup
+             natif (2 choix) suit au clic sur « Activer ». Ne s'affiche que si
+             l'autorisation est à décider et pas refusée cette session. */}
+          {showPushPrompt && (
+            <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/60 px-6">
+              <div className="w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-2xl">
+                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#F0EEFF]">
+                  <MessageCircle className="h-7 w-7 text-[#7C3AED]" />
+                </div>
+                <h3 className="mt-3 text-[17px] font-bold text-black">
+                  Get notified when we reply
+                </h3>
+                <p className="mt-1.5 text-[13px] text-[#6E6E73] leading-snug">
+                  Turn on notifications so you don&apos;t miss our reply — even if you leave
+                  the site. Like WhatsApp, a notification appears on your phone or computer.
+                </p>
+                <button
+                  type="button"
+                  onClick={turnOnPush}
+                  className="mt-5 w-full rounded-xl bg-[#7C3AED] py-3 text-[15px] font-semibold text-white hover:bg-[#6d28d9]"
+                >
+                  Activate notifications
+                </button>
+                <button
+                  type="button"
+                  onClick={notNowPush}
+                  className="mt-2 w-full rounded-xl py-2 text-[13.5px] text-[#6E6E73] hover:bg-[#F5F5F7]"
+                >
+                  Not now
+                </button>
+              </div>
             </div>
           )}
 
