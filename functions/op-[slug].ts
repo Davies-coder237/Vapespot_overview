@@ -43,6 +43,43 @@ const json = (o: unknown, status = 200, extraHeaders: Record<string, string> = {
     headers: { "content-type": "application/json; charset=utf-8", ...extraHeaders },
   });
 
+// Phase 1 — pousse admin→client au ChatRoom (MÊME mécanisme que telegram-webhook.ts :
+// route /push du DO). Réutilisé par toutes les actions du chat depuis la page admin.
+async function pushToChat(
+  env: any,
+  clientId: string,
+  payload: { text?: string; image?: string; typing?: boolean }
+): Promise<{ ok: boolean; error?: string }> {
+  if (!clientId) return { ok: false, error: "missing_client_id" };
+  try {
+    const id = env.CHAT_ROOM.idFromName("chat:" + clientId);
+    const stub = env.CHAT_ROOM.get(id);
+    const res = await stub.fetch("https://x/push", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) return { ok: false, error: "push_failed_" + res.status };
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "chat_unreachable" };
+  }
+}
+
+// Phase 1 — stocke une photo (octets) dans KV CHAT_IMAGES → clé "/chatimg/..." qu'on
+// pousse au DO. Miroir local de `storeAdminPhoto` (telegram-webhook.ts) pour l'upload
+// d'une photo depuis la page admin (pas de chemin Telegram).
+async function storePhotoBytes(env: any, bytes: ArrayBuffer): Promise<string | null> {
+  try {
+    const key =
+      "i_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+    await env.CHAT_IMAGES.put(key, bytes, { expirationTtl: 7 * 24 * 3600 });
+    return key;
+  } catch {
+    return null;
+  }
+}
+
 // ─────────────────────────── HTML ───────────────────────────
 function pageShell(title: string, body: string, csrf: string): string {
   return (
@@ -102,6 +139,22 @@ function pageShell(title: string, body: string, csrf: string): string {
     `.chatrow .ctime{display:block;font-size:10px;opacity:.72;margin-top:3px;text-align:right}` +
     `.chatrow .ci{max-width:210px;border-radius:8px;display:block}` +
     `.chat-empty{color:var(--mut);text-align:center;padding:28px 0;font-size:13px}` +
+    `.csplit{display:grid;grid-template-columns:290px 1fr;gap:14px;height:calc(100vh - 205px);min-height:360px}` +
+    `@media(max-width:740px){.csplit{grid-template-columns:1fr;height:auto}.clist{max-height:230px}}` +
+    `.clist{background:var(--card);border:1px solid var(--edge);border-radius:12px;overflow-y:auto;padding:8px}` +
+    `.clist-title{font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--mut);font-weight:700;padding:6px 8px}` +
+    `.thread-item{display:block;width:100%;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--edge);padding:10px 8px;cursor:pointer;color:var(--txt);font-family:inherit;border-radius:6px}` +
+    `.thread-item:hover{background:#1c2742}` +
+    `.thread-item.active{background:#1e2a4a;border-left:3px solid var(--acc)}` +
+    `.ti-top{display:flex;justify-content:space-between;gap:8px;align-items:center}` +
+    `.ti-who{font-weight:700;font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}` +
+    `.ti-time{color:var(--mut);font-size:10px;white-space:nowrap}` +
+    `.cthread{background:var(--card);border:1px solid var(--edge);border-radius:12px;display:flex;flex-direction:column;overflow:hidden}` +
+    `.cthread-empty{color:var(--mut);text-align:center;padding:48px 0;font-size:14px}` +
+    `.chat-body2{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:9px;background:#0a0f1c}` +
+    `.composer{border-top:1px solid var(--edge);padding:10px;display:flex;flex-direction:column;gap:9px;background:var(--card)}` +
+    `.composer textarea{min-height:56px;resize:vertical}` +
+    `.composer .tools{display:flex;gap:8px;align-items:center;justify-content:flex-end}` +
     `</style></head><body><div class="wrap">${body}</div>` +
     `<script>window.__csrf=${JSON.stringify(csrf)};</script></body></html>`
   );
@@ -444,37 +497,56 @@ function conversationsToggle(): string {
 
 // Vue « all conversations » : un thread par ligne (identité + dernière activité),
 // bouton Open ouvrant le même modal que côté commandes, via openChatById.
-function conversationsPage(convs: any[], csrf: string): string {
-  const rows = convs.length
+function chatAdminPage(convs: any[], csrf: string): string {
+  const threadRows = convs.length
     ? convs
         .map((c: any) => {
-          const when = c.updatedAt ? new Date(c.updatedAt).toLocaleString() : "";
-          const label = c.label ? `Visitor ${String(c.label)}` : "Visitor";
-          const idLine =
+          const when = c.updatedAt ? timeAgo(c.updatedAt) : "";
+          const label =
+            (c.label ? `Visitor ${String(c.label)}` : "Visitor") +
             (c.orderNumber ? ` · ${c.orderNumber}` : "") +
             (c.email ? ` · ${c.email}` : "");
           return (
-            `<div class="conv-card">` +
-            `<div class="cwho">💬 <b>${escapeHtml(label + idLine)}</b></div>` +
-            `<div class="mut">${escapeHtml(when || "just now")}</div>` +
-            `<button class="btn ghost" type="button" onclick="openChatById('${escapeHtml(String(c.clientId ?? ""))}')">Open</button>` +
-            `</div>`
+            `<button class="thread-item" data-cid="${escapeHtml(String(c.clientId ?? ""))}" onclick="openThread(this.dataset.cid)">` +
+            `<div class="ti-top"><span class="ti-who">${escapeHtml(label)}</span><span class="ti-time">${escapeHtml(when)}</span></div>` +
+            `</button>`
           );
         })
         .join("")
-    : `<div class="empty">No conversations yet — when a visitor opens the chat or sends a message, it appears here (even without an order).</div>`;
+    : `<div class="empty" style="padding:22px 8px">No conversations yet — when a visitor opens the chat or sends a message, it appears here (even without an order).</div>`;
+
+  // Agencement : liste des fils à gauche, fil interactif à droite. Phase 1.
+  const script =
+    `const bell=(ok,txt)=>{const n=document.getElementById('banner');n.className='banner '+(ok?'ok':'err');n.textContent=(txt!==undefined)?txt:''};` +
+    `function escChat(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}` +
+    `function timeAgo(iso){const s=Math.max(0,Math.floor((Date.now()-new Date(iso).getTime())/1000));if(s<60)return s+'s';if(s<3600)return Math.floor(s/60)+'m';if(s<86400)return Math.floor(s/3600)+'h';return Math.floor(s/86400)+'d'}` +
+    `let activeCid=null,pollTimer=null;` +
+    `function nearBottom(el){return el&&el.scrollTop+el.clientHeight>=el.scrollHeight-40}` +
+    `async function fetchThread(cid){const r=await fetch(location.pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'view-chat',clientId:cid,_csrf:window.__csrf})});return r.json()}` +
+    `function msgHTML(m){const when=m.at?new Date(m.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'';const cls=m.from==='client'?'them':(m.from==='admin'?'me':'sys');let box;if(m.kind==='image'){let src=String(m.image||'');if(src&&src.charAt(0)!=='/')src='/chatimg/'+src;box='<img class="ci" src="'+escChat(src)+'" alt="photo">'}else{box='<div class="ctext">'+escChat(m.text||'')+'</div>'}return '<div class="chatrow '+cls+'">'+box+'<span class="ctime">'+escChat(when)+'</span></div>'}` +
+    `function paintMessages(j,autoScroll){const el=document.getElementById('chatbody');if(!el)return;const msgs=Array.isArray(j.messages)?j.messages:[];el.innerHTML=msgs.map(msgHTML).join('')||'<div class="chat-empty">No messages yet.</div>';if(autoScroll)el.scrollTop=el.scrollHeight}` +
+    `function buildThreadFrame(j){const who=(j.visitor?('Visitor '+j.visitor+' · '):'')+(j.orderNumber?(''+j.orderNumber):'');const pane=document.getElementById('cthread');pane.innerHTML='<div class="chat-head"><div class="who">💬 <b>'+escChat(who)+'</b></div></div><div id="chatbody" class="chat-body2"></div><div class="composer"><textarea id="cmsg" placeholder="Reply to the customer…" onfocus="adminTyping()" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendMsg()}"></textarea><div class="tools"><label class="btn ghost" style="font-size:12px;cursor:pointer;margin:0">📷 Photo<input type="file" id="cphoto" accept="image/*" hidden onchange="sendPhoto(this)"></label><button class="btn" type="button" id="csend" onclick="sendMsg()">Send</button></div></div>';paintMessages(j,true)}` +
+    `function markActive(cid){document.querySelectorAll('.thread-item').forEach(el=>el.classList.toggle('active',el.dataset.cid===cid))}` +
+    `async function openThread(cid){activeCid=cid;markActive(cid);const pane=document.getElementById('cthread');pane.innerHTML='<div class="cthread-empty">Loading…</div>';const j=await fetchThread(cid).catch(()=>({ok:false}));if(!j.ok){bell(false,(j&&j.error)||'Request failed');pane.innerHTML='<div class="cthread-empty">Could not load this conversation.</div>';return}buildThreadFrame(j);if(pollTimer)clearInterval(pollTimer);pollTimer=setInterval(async()=>{if(!activeCid)return;const nb=document.getElementById('chatbody');const stay=nearBottom(nb);const p=await fetchThread(activeCid).catch(()=>({ok:false}));if(p.ok)paintMessages(p,stay)},3000)}` +
+    `async function adminTyping(){if(!activeCid)return;try{await fetch(location.pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'chat-typing',clientId:activeCid,_csrf:window.__csrf})})}catch(e){}}` +
+    `async function fetchThreadAndPaint(cid,autoScroll){const p=await fetchThread(cid).catch(()=>({ok:false}));if(p.ok)paintMessages(p,autoScroll)}` +
+    `async function sendMsg(){const ta=document.getElementById('cmsg');const text=ta?ta.value.trim():'';if(!activeCid||!text)return;const btn=document.getElementById('csend');const old=btn.textContent;btn.textContent='Sending…';btn.disabled=true;try{const r=await fetch(location.pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'send-chat-message',clientId:activeCid,text,_csrf:window.__csrf})});const j=await r.json();if(j.ok){if(ta)ta.value='';bell(true,'✓ Sent');await fetchThreadAndPaint(activeCid,true)}else{bell(false,(j&&j.error)||'Request failed')}}catch(e){bell(false,'Network error')}btn.textContent=old;btn.disabled=false}` +
+    `async function sendPhoto(input){const f=input.files&&input.files[0];if(!f||!activeCid)return;const fd=new FormData();fd.append('action','send-chat-photo');fd.append('clientId',activeCid);fd.append('_csrf',window.__csrf);const ta=document.getElementById('cmsg');if(ta&&ta.value.trim())fd.append('text',ta.value.trim());fd.append('photo',f);bell(false,'Uploading photo…');try{const r=await fetch(location.pathname,{method:'POST',body:fd});const j=await r.json();if(j.ok){if(ta)ta.value='';bell(true,'✓ Sent');await fetchThreadAndPaint(activeCid,true)}else{bell(false,(j&&j.error)||'Request failed')}}catch(e){bell(false,'Network error')}input.value=''}` +
+    ``;
+
   return (
     pageShell(
       "VapeSpot Admin",
-      `<header><div><h1>VapeSpot Admin</h1><div class="sub">All conversations · ${convs.length} thread(s) · newest first</div></div>` +
+      `<header><div><h1>VapeSpot Admin</h1><div class="sub">Chat · ${convs.length} thread(s) · newest first</div></div>` +
         `<a class="btn ghost" href="?">← Orders</a></header>` +
         `<div class="banner" id="banner"></div>` +
-        `<div style="margin:8px 0"><a class="fbtn" href="?">Orders</a> ${conversationsToggle()}<span class="mut"> — every chat thread, incl. visitors who haven't ordered</span></div>` +
-        `<div id="cards">${rows}</div>` +
-        `<script>` +
-        `const bell=(ok,txt)=>{const n=document.getElementById('banner');n.className='banner '+(ok?'ok':'err');n.textContent=(txt!==undefined)?txt:''};` +
-        chatClientJs() +
-        `</script>`,
+        `<div style="margin:8px 0"><a class="fbtn" href="?">Orders</a> <span class="fbtn on">💬 Chat</span>` +
+        `<span class="mut">&nbsp;— pick a thread, then reply from the page. The customer sees « Support is typing… » while you type.</span></div>` +
+        `<div id="split" class="csplit">` +
+        `<div class="clist"><div class="clist-title">Threads</div><div id="threads">${threadRows}</div></div>` +
+        `<div class="cthread" id="cthread"><div class="cthread-empty">Select a conversation to reply.</div></div>` +
+        `</div>` +
+        `<script>${script}</script>`,
       csrf
     ) + ``
   );
@@ -634,9 +706,9 @@ export async function onRequestGet(context: any): Promise<Response> {
   const csrf = cookie ? await csrfToken(env.COOKIE_SECRET, cookie) : "";
   const url0 = new URL(context.request.url);
   if (String(url0.searchParams.get("view") ?? "") === "conversations") {
-    // Vue « all conversations » : TOUS les fils, y compris visiteurs sans commande.
+    // Vue « chat » : TOUS les fils, y compris visiteurs sans commande, répondables.
     const convs = await listConversations(env);
-    return new Response(conversationsPage(convs, csrf), {
+    return new Response(chatAdminPage(convs, csrf), {
       headers: { "content-type": "text/html; charset=utf-8", "x-robots-tag": "noindex" },
     });
   }
@@ -655,13 +727,33 @@ export async function onRequestPost(context: any): Promise<Response> {
   const { params, env } = context;
   if (params.slug !== ADMIN_SLUG) return new Response("Not Found", { status: 404 });
 
-  let body: any;
+  // Phase 1 : l'admin peut envoyer une PHOTO via le chat → certains POST arrivent
+  // en multipart/form-data (et non JSON). On lit le corps selon le content-type.
+  const contentType = context.request.headers.get("content-type") || "";
+  const isMultipart = contentType.includes("multipart/form-data");
+  let body: any = {};
+  let form: FormData | null = null;
   try {
-    body = await context.request.json();
+    if (isMultipart) {
+      form = await context.request.formData();
+    } else {
+      body = await context.request.json();
+    }
   } catch {
-    return json({ ok: false, error: "invalid_json" }, 400);
+    return json({ ok: false, error: "invalid_body" }, 400);
   }
-  const action = String(body.action ?? "");
+  // Lecture « agnostique » d'un champ (JSON ou form-data) — utilisée pour les
+  // champs communs (action/_csrf/clientId/text) ; les handlers commandes restent
+  // sur body.* (toujours JSON).
+  const field = (k: string): string => {
+    if (isMultipart) {
+      const v = form?.get(k);
+      return typeof v === "string" ? v.trim() : "";
+    }
+    const v = body?.[k];
+    return typeof v === "string" ? v.trim() : "";
+  };
+  const action = field("action");
   const cookie = readCookie(context.request);
   const ip = context.request.headers.get("CF-Connecting-IP") ?? "unknown";
 
@@ -687,17 +779,17 @@ export async function onRequestPost(context: any): Promise<Response> {
   if (!cookie || !(await verifyCookie(env.COOKIE_SECRET, cookie))) {
     return json({ ok: false, error: "auth_required" }, 401);
   }
-  if (!(await csrfValid(env.COOKIE_SECRET, cookie, String(body._csrf ?? "")))) {
+  if (!(await csrfValid(env.COOKIE_SECRET, cookie, field("_csrf")))) {
     return json({ ok: false, error: "bad_csrf" }, 403);
   }
   // ── Vue historique du chat — par orderId (commande attachée) OU par clientId
   // direct (visiteur qui écrit SANS avoir commandé). Toujours admin + CSRF. ──
   if (action === "view-chat") {
-    let cid = String(body.clientId ?? "").trim().slice(0, 64);
+    let cid = field("clientId").slice(0, 64);
     let visitor: string | null = null;
     let orderNumber: string | null = null;
     if (!cid && body.orderId) {
-      const o = await getOrder(env, String(body.orderId));
+      const o = await getOrder(env, field("orderId"));
       if (!o) return json({ ok: false, error: "order_not_found" }, 404);
       cid = o.clientId || "";
       visitor = o.visitorLabel || null;
@@ -717,6 +809,46 @@ export async function onRequestPost(context: any): Promise<Response> {
       return json({ ok: false, error: "chat_unreachable" }, 200);
     }
     return json({ ok: true, messages, meta, clientId: cid, visitor, orderNumber });
+  }
+
+  // ── Actions du CHAT (Phase 1) : répondre texte/photo + typing, depuis la page. ──
+  // Parle au MÊME ChatRoom que le webhook Telegram (route /push du DO) — donc aucune
+  // commande requise : un visiteur qui passe simplement par le chat est réponse.
+  // Protégées admin + CSRF (vérifiés plus haut) comme n'importe quelle autre action.
+  if (action === "chat-typing") {
+    const cid = field("clientId");
+    const r = await pushToChat(env, cid, { typing: true });
+    if (!r.ok) return json({ ok: false, error: r.error }, 200);
+    return json({ ok: true });
+  }
+  if (action === "send-chat-message") {
+    const cid = field("clientId");
+    const text = field("text");
+    if (!cid) return json({ ok: false, error: "missing_client_id" }, 400);
+    if (!text) return json({ ok: false, error: "missing_text" }, 400);
+    const r = await pushToChat(env, cid, { text });
+    if (!r.ok) return json({ ok: false, error: r.error }, 200);
+    return json({ ok: true, msg: "Message sent to the customer." });
+  }
+  if (action === "send-chat-photo") {
+    const cid = field("clientId");
+    const text = field("text");
+    const file = isMultipart ? form?.get("photo") : null;
+    if (!cid) return json({ ok: false, error: "missing_client_id" }, 400);
+    if (!file || typeof file === "string")
+      return json({ ok: false, error: "missing_photo" }, 400);
+    let bytes: ArrayBuffer;
+    try {
+      bytes = await (file as File).arrayBuffer();
+    } catch {
+      return json({ ok: false, error: "read_photo_failed" }, 400);
+    }
+    if (!bytes.byteLength) return json({ ok: false, error: "empty_photo" }, 400);
+    const key = await storePhotoBytes(env, bytes);
+    if (!key) return json({ ok: false, error: "photo_store_failed" }, 500);
+    const r = await pushToChat(env, cid, { image: "/chatimg/" + key, text: text || undefined });
+    if (!r.ok) return json({ ok: false, error: r.error }, 200);
+    return json({ ok: true, msg: "Photo sent to the customer." });
   }
 
   const orderId = String(body.orderId ?? "");
