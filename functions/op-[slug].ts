@@ -149,6 +149,7 @@ function pageShell(title: string, body: string, csrf: string): string {
     `.ti-top{display:flex;justify-content:space-between;gap:8px;align-items:center}` +
     `.ti-who{font-weight:700;font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}` +
     `.ti-time{color:var(--mut);font-size:10px;white-space:nowrap}` +
+    `.ti-flag{margin-top:4px;font-size:10.5px;color:#ffc46b;font-weight:600;letter-spacing:.2px}` +
     `.cthread{background:var(--card);border:1px solid var(--edge);border-radius:12px;display:flex;flex-direction:column;overflow:hidden}` +
     `.cthread-empty{color:var(--mut);text-align:center;padding:48px 0;font-size:14px}` +
     `.chat-body2{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:9px;background:#0a0f1c}` +
@@ -515,6 +516,7 @@ function chatAdminPage(convs: any[], csrf: string): string {
           return (
             `<button class="thread-item" data-cid="${escapeHtml(String(c.clientId ?? ""))}" onclick="openThread(this.dataset.cid)">` +
             `<div class="ti-top"><span class="ti-who">${escapeHtml(label)}</span><span class="ti-time">${escapeHtml(when)}</span></div>` +
+            (c.returning ? `<div class="ti-flag">🔄 Previous customer — had a purged chat</div>` : ``) +
             `</button>`
           );
         })
@@ -531,7 +533,7 @@ function chatAdminPage(convs: any[], csrf: string): string {
     `async function fetchThread(cid){const r=await fetch(location.pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'view-chat',clientId:cid,_csrf:window.__csrf})});return r.json()}` +
     `function msgHTML(m){const when=m.at?new Date(m.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'';const cls=m.from==='client'?'them':(m.from==='admin'?'me':'sys');const del='<button class="rdel" type="button" onclick="delMessage('+escChat(m.seq)+')" title="Delete message">🗑</button>';let box;if(m.kind==='image'){let src=String(m.image||'');if(src&&src.charAt(0)!=='/')src='/chatimg/'+src;box='<img class="ci" src="'+escChat(src)+'" alt="photo">'}else{box='<div class="ctext">'+escChat(m.text||'')+'</div>'}return '<div class="chatrow '+cls+'">'+del+box+'<span class="ctime">'+escChat(when)+'</span></div>'}` +
     `function paintMessages(j,autoScroll){const el=document.getElementById('chatbody');if(!el)return;const msgs=Array.isArray(j.messages)?j.messages:[];let rows=msgs.map(msgHTML).join('');if(j.clientTyping)rows+='<div class="chatrow sys">'+escChat('Client is typing…')+'</div>';el.innerHTML=rows||'<div class="chat-empty">No messages yet.</div>';if(autoScroll)el.scrollTop=el.scrollHeight}` +
-    `function buildThreadFrame(j){const who=(j.visitor?('Visitor '+j.visitor+' · '):'')+(j.orderNumber?(''+j.orderNumber):'');const pane=document.getElementById('cthread');pane.innerHTML='<div class="chat-head"><div class="who">💬 <b>'+escChat(who)+'</b></div><button class="btn ghost" type="button" style="font-size:12px;padding:4px 10px" onclick="purgeChat()" title="Purge this entire conversation (delete all messages)">🗑 Purge</button></div><div id="chatbody" class="chat-body2"></div><div class="composer"><div id="cprev" class="cprev" hidden></div><textarea id="cmsg" placeholder="Reply to the customer…" onfocus="adminTyping()" onkeydown="if(event.keyCode===13&&!event.shiftKey){event.preventDefault();sendMsg()}"></textarea><div class="tools"><label class="btn ghost" style="font-size:12px;cursor:pointer;margin:0">📷 Add photos<input type="file" id="cphoto" accept="image/*" multiple hidden onchange="stagePhotos(this)"></label><button class="btn" type="button" id="csend" onclick="sendMsg()">Send</button></div></div>';paintMessages(j,true)}` +
+    `function buildThreadFrame(j){const who=(j.visitor?('Visitor '+j.visitor+' · '):'')+(j.orderNumber?(''+j.orderNumber):'');const flag=(j.returning?'<span class="ti-flag" style="margin-left:8px;display:inline-block">🔄 Previous customer</span>':'');const pane=document.getElementById('cthread');pane.innerHTML='<div class="chat-head"><div class="who">💬 <b>'+escChat(who)+'</b>'+flag+'</div><button class="btn ghost" type="button" style="font-size:12px;padding:4px 10px" onclick="purgeChat()" title="Purge this entire conversation (delete all messages)">🗑 Purge</button></div><div id="chatbody" class="chat-body2"></div><div class="composer"><div id="cprev" class="cprev" hidden></div><textarea id="cmsg" placeholder="Reply to the customer…" onfocus="adminTyping()" onkeydown="if(event.keyCode===13&&!event.shiftKey){event.preventDefault();sendMsg()}"></textarea><div class="tools"><label class="btn ghost" style="font-size:12px;cursor:pointer;margin:0">📷 Add photos<input type="file" id="cphoto" accept="image/*" multiple hidden onchange="stagePhotos(this)"></label><button class="btn" type="button" id="csend" onclick="sendMsg()">Send</button></div></div>';paintMessages(j,true)}` +
     `function markActive(cid){document.querySelectorAll('.thread-item').forEach(el=>el.classList.toggle('active',el.dataset.cid===cid))}` +
     `async function openThread(cid){activeCid=cid;pendingPhotos=[];markActive(cid);const pane=document.getElementById('cthread');pane.innerHTML='<div class="cthread-empty">Loading…</div>';const j=await fetchThread(cid).catch(()=>({ok:false}));if(!j.ok){bell(false,(j&&j.error)||'Request failed');pane.innerHTML='<div class="cthread-empty">Could not load this conversation.</div>';return}buildThreadFrame(j);if(pollTimer)clearInterval(pollTimer);pollTimer=setInterval(async()=>{if(!activeCid)return;const nb=document.getElementById('chatbody');const stay=nearBottom(nb);const p=await fetchThread(activeCid).catch(()=>({ok:false}));if(p.ok)paintMessages(p,stay)},3000)}` +
     `async function adminTyping(){if(!activeCid)return;try{await fetch(location.pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'chat-typing',clientId:activeCid,_csrf:window.__csrf})})}catch(e){}}` +
@@ -809,6 +811,7 @@ export async function onRequestPost(context: any): Promise<Response> {
     let messages: unknown[] = [];
     let meta: unknown = null;
     let clientTyping = false;
+    let returning = false;
     try {
       const chatId = env.CHAT_ROOM.idFromName("chat:" + cid);
       const stub = env.CHAT_ROOM.get(chatId);
@@ -817,10 +820,11 @@ export async function onRequestPost(context: any): Promise<Response> {
       messages = data && Array.isArray((data as any).messages) ? (data as any).messages : [];
       meta = data ? (data as any).meta ?? null : null;
       clientTyping = data ? !!((data as any).clientTyping) : false;
+      returning = data ? !!((data as any).returning) : false;
     } catch {
       return json({ ok: false, error: "chat_unreachable" }, 200);
     }
-    return json({ ok: true, messages, meta, clientId: cid, visitor, orderNumber, clientTyping });
+    return json({ ok: true, messages, meta, clientId: cid, visitor, orderNumber, clientTyping, returning });
   }
 
   // ── Actions du CHAT (Phase 1) : répondre texte/photo + typing, depuis la page. ──
