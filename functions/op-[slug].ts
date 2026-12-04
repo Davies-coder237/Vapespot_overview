@@ -863,7 +863,11 @@ export async function onRequestPost(context: any): Promise<Response> {
   }
   if (action === "delete-message") {
     const cid = field("clientId");
-    const seq = Number(field("seq"));
+    // ⚠️ delete-message arrive TOUJOURS en JSON et `seq` est un NOMBRE (pas une
+    // string) → `field()` (qui ne garde que les valeurs string) le perdrait → 0.
+    // On lit donc la valeur brute depuis `body` (nombre en JSON, string si multipart).
+    const rawSeq = isMultipart ? field("seq") : body?.seq;
+    const seq = Number(rawSeq);
     if (!cid) return json({ ok: false, error: "missing_client_id" }, 400);
     if (!Number.isFinite(seq)) return json({ ok: false, error: "bad_seq" }, 400);
     try {
