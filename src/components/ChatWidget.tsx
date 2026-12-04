@@ -35,9 +35,10 @@ export function ChatWidget() {
   const [status, setStatus] = useState<Status>("idle");
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [input, setInput] = useState("");
-  // ÉTAPE 4 : photo en 2 temps — l'image choisie est étagée en aperçu (vignette + ✕),
-  // PAS envoyée ; elle part quand le client tape Envoyer, avec une légende optionnelle.
-  const [stagedImage, setStagedImage] = useState<{ url: string; file: File } | null>(null);
+  // ÉTAPE 4 : photo(s) en 2 temps — les images choisies sont étagées en aperçu
+  // (vignettes + ✕), PAS envoyées; elles partent quand le client tape Envoyer,
+  // avec une légende optionnelle (appliquée à la 1re image).
+  const [stagedImages, setStagedImages] = useState<{ url: string; file: File }[]>([]);
   const [adminTyping, setAdminTyping] = useState(false);
   // Étape 2 — réception : jusqu'à quel seq le message client est confirmé reçu
   // chez l'admin (seuil → ses messages passent à la double coche).
@@ -146,10 +147,10 @@ export function ChatWidget() {
 
   const closePanel = useCallback(() => {
     setOpen(false);
-    // ÉTAPE 4 : libère l'aperçu photo si on ferme le chat (évite une fuite mémoire).
-    setStagedImage((s) => {
-      if (s) URL.revokeObjectURL(s.url);
-      return null;
+    // ÉTAPE 4 : libère les aperçus photos si on ferme le chat (évite une fuite mémoire).
+    setStagedImages((s) => {
+      s.forEach((x) => URL.revokeObjectURL(x.url));
+      return [];
     });
     shouldConnectRef.current = false;
     if (timerRef.current) clearTimeout(timerRef.current);
@@ -278,30 +279,32 @@ export function ChatWidget() {
         /* ignoré */
       }
     }
-    // ÉTAPE 4 : photo en 2 temps — envoie la photo étagée + sa légende (si saisie).
-    if (stagedImage) {
+    // ÉTAPE 4 : photo(s) en 2 temps — envoie les images étagées (+ légende sur la
+    // 1re). Order préservé (Promise.all garde l'ordre) et envois synchrones.
+    if (stagedImages.length > 0) {
       const caption = input.trim();
-      const url = stagedImage.url;
-      const bytesP = stagedImage.file.arrayBuffer();
-      setStagedImage(null);
-      setInput("");
-      URL.revokeObjectURL(url);
-      try {
-        ws.send(JSON.stringify({ kind: "imageText", text: caption }));
-      } catch {
-        /* ignoré */
-      }
-      bytesP
-        .then((buf) => {
-          try {
-            ws.send(buf);
-          } catch {
-            /* ignoré */
-          }
+      const urls = stagedImages.map((s) => s.url);
+      Promise.all(stagedImages.map((s) => s.file.arrayBuffer()))
+        .then((bufs) => {
+          stagedImages.forEach((img, i) => {
+            try {
+              ws.send(JSON.stringify({ kind: "imageText", text: i === 0 ? caption : "" }));
+            } catch {
+              /* ignoré */
+            }
+            try {
+              ws.send(bufs[i]);
+            } catch {
+              /* ignoré */
+            }
+          });
         })
         .catch(() => {
           /* lecture fichier impossible — ignoré */
         });
+      urls.forEach((u) => URL.revokeObjectURL(u));
+      setStagedImages([]);
+      setInput("");
       return;
     }
     const text = input.trim();
@@ -311,24 +314,20 @@ export function ChatWidget() {
   };
 
   const onImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
+    // ÉTAPE 4 : envoi en 2 temps — on n'envoie PAS les photos à la sélection, on les
+    // étage en aperçu (plusieurs possibles). L'envoi part quand le client tape
+    // Envoyer, avec une légende optionnelle.
+    const files = Array.from(e.target.files ?? []);
     e.target.value = "";
-    if (!f) return;
-    // ÉTAPE 4 : envoi en 2 temps — on n'envoie PAS la photo à la sélection, on
-    // l'étage en aperçu. L'envoi part quand le client tape Envoyer, avec une
-    // légende optionnelle.
-    if (stagedImage) URL.revokeObjectURL(stagedImage.url);
-    try {
-      setStagedImage({ url: URL.createObjectURL(f), file: f });
-    } catch {
-      /* création de l'aperçu impossible — ignoré */
-    }
+    if (!files.length) return;
+    const next = files.map((f) => ({ url: URL.createObjectURL(f), file: f }));
+    setStagedImages((s) => [...s, ...next]);
   };
 
-  const cancelImage = () => {
-    if (stagedImage) URL.revokeObjectURL(stagedImage.url);
-    setStagedImage(null);
-    setInput("");
+  const cancelImage = (i: number) => {
+    const img = stagedImages[i];
+    if (img) URL.revokeObjectURL(img.url);
+    setStagedImages((s) => s.filter((_, idx) => idx !== i));
   };
 
   return (
@@ -485,31 +484,58 @@ export function ChatWidget() {
           </div>
 
           <div className="border-t border-[#E8E8E8] bg-white px-3 py-2.5 md:rounded-b-2xl">
-            {/* ÉTAPE 4 : aperçu de la photo étagée, PAS encore envoyée */}
-            {stagedImage && (
-              <div className="mb-2 flex items-center gap-2">
-                <img
-                  src={stagedImage.url}
-                  alt="Photo preview"
-                  className="h-12 w-12 rounded-lg border border-[#E8E8E8] object-cover"
-                />
+            {/* ÉTAPE 4 : aperçus des photos étagées, PAS encore envoyées */}
+            {stagedImages.length > 0 && (
+              <div className="mb-2 flex items-center gap-2.5">
+                {stagedImages.length > 1 ? (
+                  <div className="flex gap-1.5">
+                    {stagedImages.map((img, i) => (
+                      <div key={i} className="relative shrink-0">
+                        <img
+                          src={img.url}
+                          alt={`Photo preview ${i + 1}`}
+                          className="h-12 w-12 rounded-lg border border-[#E8E8E8] object-cover"
+                        />
+                        <button
+                          type="button"
+                          aria-label="Remove photo"
+                          onClick={() => cancelImage(i)}
+                          className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#7C3AED] text-white"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="relative shrink-0">
+                    <img
+                      src={stagedImages[0].url}
+                      alt="Photo preview"
+                      className="h-12 w-12 rounded-lg border border-[#E8E8E8] object-cover"
+                    />
+                    <button
+                      type="button"
+                      aria-label="Remove photo"
+                      onClick={() => cancelImage(0)}
+                      className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#7C3AED] text-white"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                )}
                 <span className="flex-1 text-[12px] text-[#6E6E73]">
-                  Photo ready — tap send to share it
+                  {stagedImages.length === 1
+                    ? "Photo ready — tap send to share it"
+                    : `${stagedImages.length} photos ready — tap send to share them`}
                 </span>
-                <button
-                  type="button"
-                  aria-label="Remove photo"
-                  onClick={cancelImage}
-                  className="shrink-0 rounded-full p-1.5 text-[#7C3AED] hover:bg-[#F0EEFF]"
-                >
-                  <X className="h-4 w-4" />
-                </button>
               </div>
             )}
             <div className="flex items-end gap-2">
               <input
                 type="file"
                 accept="image/*"
+                multiple
                 ref={fileRef}
                 className="hidden"
                 onChange={onImage}
@@ -535,16 +561,16 @@ export function ChatWidget() {
                   }
                 }}
                 rows={1}
-                placeholder={stagedImage ? "Add a caption…" : "Type a message…"}
+                placeholder={stagedImages.length > 0 ? "Add a caption…" : "Type a message…"}
                 className="flex-1 resize-none rounded-xl border border-[#E8E8E8] bg-[#FAFAFA] px-3 py-2 text-[13.5px] text-black placeholder:text-[#9E9E9E] focus:outline-none focus:border-[#7C3AED]"
               />
               <button
                 type="button"
                 aria-label="Send"
                 onClick={send}
-                disabled={!input.trim() && !stagedImage}
+                disabled={!input.trim() && stagedImages.length === 0}
                 className={`shrink-0 rounded-full p-2.5 transition-colors ${
-                  input.trim() || stagedImage
+                  input.trim() || stagedImages.length > 0
                     ? "bg-[#7C3AED] text-white hover:bg-[#6d28d9]"
                     : "bg-[#E8E8E8] text-[#9E9E9E] cursor-not-allowed"
                 }`}
