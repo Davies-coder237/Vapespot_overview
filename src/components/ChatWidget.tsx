@@ -99,6 +99,13 @@ export function ChatWidget() {
   // commande → en le quittant, il est renvoyé vers la boutique (plus de popup
   // Telegram qui survit, Telegram minimisé au maximum).
   const justPlacedRef = useRef(false);
+  // ÉTAPE 6 (déclenchement au BON moment) : le popup d'autorisation n'apparaît PLUS à
+  // l'ouverture du chat, mais juste après le 1er message du client (ou après le message
+  // auto « Order placed… » quand il a commandé sans écrire). On ne l'offre qu'une fois
+  // par chargement de page.
+  const pushPromptShownRef = useRef(false);
+  const clientMsgsRef = useRef(0); // messages RÉELS du client reçus CETTE session (remis à 0 à chaque history)
+  const clientTypedRef = useRef(false); // le client a-t-il tapé un vrai message CETTE session ?
 
   // ── ouverture de la WebSocket (stable : lit les refs, jamais de closure périmée) ──
   const openWs = useCallback(() => {
@@ -128,12 +135,30 @@ export function ChatWidget() {
         } else if (d.type === "read") {
           setReadUpto((u) => Math.max(u, d.upto));
         } else if (d.type === "history") {
-          setMessages(d.messages || []);
+          const msgs = d.messages || [];
+          setMessages(msgs);
+          clientMsgsRef.current = 0; // nouveaux messages de CETTE session depuis le chargement
+          clientTypedRef.current = false;
           // Réouverture du chat : on RESTAURE "Support is typing…" si la fenêtre
           // des 2 min n'est pas finie (au lieu de l'effacer aveuglément au reconnect).
           if (Date.now() >= typingUntilRef.current) setAdminTyping(false);
           else setAdminTyping(true);
           scheduleTypingClearRef.current();
+          // ÉTAPE 6 — cas commande SANS écrire (messages déjà dans l'historique) :
+          // on offre le popup si l'historique contient le « please wait » de l'admin
+          // et AUCUN vrai message tapé par le client (les seuls from:"client" = le
+          // auto « 🛒 Order … has been placed »).
+          if (!pushPromptShownRef.current && justPlacedRef.current) {
+            const hasWait = msgs.some(
+              (mm) =>
+                mm.from === "admin" && /\bhas been received\b/.test(mm.text || ""),
+            );
+            const typedByClient = msgs.some(
+              (mm) =>
+                mm.from === "client" && !/\bhas been placed\b/.test(mm.text || ""),
+            );
+            if (hasWait && !typedByClient) offerPushAfterClientMsgRef.current();
+          }
         } else if (d.type === "message" && d.message) {
           setMessages((m) => [...m, d.message]);
           // Une vraie réponse de l'admin met fin à "typing". Les messages du client
@@ -144,6 +169,29 @@ export function ChatWidget() {
             if (typingClearRef.current) {
               clearTimeout(typingClearRef.current);
               typingClearRef.current = null;
+            }
+            // ÉTAPE 6 — cas commande SANS écrire : le popup apparaît après le message
+            // auto « please wait for details » (from:admin, « has been received »),
+            // et uniquement si le client n'a pas tapé de message avant.
+            if (
+              !clientTypedRef.current &&
+              d.message.kind === "text" &&
+              /\bhas been received\b/.test(d.message.text || "")
+            ) {
+              offerPushAfterClientMsgRef.current();
+            }
+          }
+          // ÉTAPE 6 — message RÉEL tapé par le client (écho) → on offre le popup après
+          // son 1er message. Le message auto « 🛒 Order … has been placed » (client sans
+          // écriture) n'est PAS un vrai message tapé : il ne déclenche pas ici.
+          if (d.message.from === "client") {
+            const autoOrder =
+              d.message.kind === "text" &&
+              /\bhas been placed\b/.test(d.message.text || "");
+            if (!autoOrder) {
+              clientTypedRef.current = true;
+              clientMsgsRef.current += 1;
+              if (clientMsgsRef.current === 1) offerPushAfterClientMsgRef.current();
             }
           }
         }
@@ -217,13 +265,21 @@ export function ChatWidget() {
     }
   }, []);
 
+  // ÉTAPE 6 : après le 1er message client (ou le « Order placed… » auto), on OFFRE le
+  // popup d'autorisation — jamais avant, et une seule fois par chargement de page.
+  const offerPushAfterClientMsg = useCallback(() => {
+    if (pushPromptShownRef.current) return;
+    pushPromptShownRef.current = true;
+    maybePromptPush();
+  }, [maybePromptPush]);
+  const offerPushAfterClientMsgRef = useRef(offerPushAfterClientMsg);
+  offerPushAfterClientMsgRef.current = offerPushAfterClientMsg;
+
   const openPanel = useCallback(() => {
     setOpen(true);
     shouldConnectRef.current = true;
     openWsRef.current();
-    // ÉTAPE 6 : le clic sur la BULLE du widget ouvre le chat + propose les notifs.
-    maybePromptPush();
-  }, [maybePromptPush]);
+  }, []);
 
   const closePanel = useCallback(() => {
     setOpen(false);
@@ -271,8 +327,6 @@ export function ChatWidget() {
       setOpen(true);
       justPlacedRef.current = true; // le chat s'ouvre après une commande
       shouldConnectRef.current = true;
-      // ÉTAPE 6 : « Proceed to Checkout » = ouvre le chat + propose les notifs.
-      maybePromptPush();
       if (wsRef.current) {
         try {
           wsRef.current.close();
@@ -290,8 +344,6 @@ export function ChatWidget() {
       setOpen(true);
       shouldConnectRef.current = true;
       openWsRef.current();
-      // ÉTAPE 6 : le clic sur « Chat » (widget / boutons du site) propose les notifs.
-      maybePromptPush();
     };
     window.addEventListener(CHAT_OPEN_EVENT, openH);
     // ÉTAPE 6 : une notification cliquée (« ?openChat=1 ») rouvre le site → quand
