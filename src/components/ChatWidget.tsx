@@ -553,15 +553,19 @@ export function ChatWidget() {
                   Get notified when we reply
                 </h3>
                 <p className="mt-1.5 text-[13px] text-[#6E6E73] leading-snug">
-                  Turn on notifications so you don&apos;t miss our reply — even if you leave
-                  the site. A notification appears on your phone or computer.
+                  Turn on notifications so you don&apos;t miss our reply — even if you
+                  leave the site.
+                </p>
+                <p className="mt-2 text-[11.5px] text-[#9E9E9E] leading-snug">
+                  One more step: your browser will ask for permission at the top of the
+                  page — tap Allow there.
                 </p>
                 <button
                   type="button"
                   onClick={turnOnPush}
                   className="mt-5 w-full rounded-xl bg-[#7C3AED] py-3 text-[15px] font-semibold text-white hover:bg-[#6d28d9]"
                 >
-                  Activate notifications
+                  Continue
                 </button>
                 <button
                   type="button"
