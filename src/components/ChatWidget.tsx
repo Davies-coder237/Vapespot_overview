@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MessageCircle, Send, X, Paperclip, Check, CheckCheck } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
 import { TELEGRAM_HANDLE } from "@/lib/telegram";
 import {
   CHAT_ORDER_EVENT,
@@ -30,6 +31,9 @@ type Status = "idle" | "connecting" | "open" | "reconnecting" | "offline";
 export function ChatWidget() {
   const clientId = useMemo(() => getClientId(), []);
   const visitorLabel = useMemo(() => getVisitorLabel(), []);
+  // Navigation client-side (TanStack) : retour à la boutique SANS recharge de page
+  // → aucun flash de l'ancienne fenêtre au moment de quitter le chat après commande.
+  const navigate = useNavigate();
 
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<Status>("idle");
@@ -164,12 +168,13 @@ export function ChatWidget() {
       /* ignoré */
     }
     wsRef.current = null;
-    // Après une commande : fermeture du chat → retour à la boutique (règle 28/11).
+    // Après une commande : fermeture du chat → retour à la boutique (règle 28/11),
+    // en navigation client-side (pas de rechargement → pas de flash du popup).
     if (justPlacedRef.current) {
       justPlacedRef.current = false;
-      window.location.href = "/";
+      navigate({ to: "/" });
     }
-  }, []);
+  }, [navigate]);
 
   // Moment (b) : commande passée → ouvre + réépingle (o/e) + salutation serveur.
   useEffect(() => {
@@ -431,7 +436,7 @@ export function ChatWidget() {
                         />
                         {m.text ? (
                           <p className="mt-1.5 text-[13px] flex items-end justify-end gap-1.5">
-                            <span className="flex-1">{m.text}</span>
+                            <span className="break-words">{m.text}</span>
                             <span
                               className={`shrink-0 text-[10px] leading-none ${
                                 mine ? "text-white/70" : "text-[#9E9E9E]"
@@ -454,9 +459,7 @@ export function ChatWidget() {
                       </>
                     ) : (
                       <div className="flex items-end gap-1.5">
-                        <span
-                          className={`whitespace-pre-line break-words ${mine ? "flex-1" : ""}`}
-                        >
+                        <span className="whitespace-pre-line break-words">
                           {m.text}
                         </span>
                         <span
