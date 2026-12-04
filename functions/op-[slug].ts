@@ -81,101 +81,220 @@ async function storePhotoBytes(env: any, bytes: ArrayBuffer): Promise<string | n
 }
 
 // ─────────────────────────── HTML ───────────────────────────
+// ────────────────────────────────────────────────────────────────
+// REFONTE ADMIN — Phase 4. Style épuré/aéré aligné sur le site public :
+//   fond blanc-lavande, cartes blanches, accent violet #7C3AED,
+//   sidebar 300–340px (comme l'accueil), header en haut, barre basse
+//   à 3 boutons (Commandes · Chat · Telegram). Grille mobile-friendly.
+// ────────────────────────────────────────────────────────────────
+function sidebarHTML(section: "orders" | "chat", activeStatus: string, counts: Record<string, number>, chatCount: number): string {
+  const item = (href: string, icon: string, label: string, on: boolean, badge?: number) =>
+    `<a class="sb-item${on ? " on" : ""}" href="${href}"><span class="sb-ic">${icon}</span><span class="sb-lb">${escapeHtml(label)}</span>` +
+    (badge !== undefined && badge > 0 ? `<span class="sb-badge">${badge}</span>` : "") +
+    `</a>`;
+  // « Tous » seul est dans la liste des statuts. Commandes affiche la pile
+  // « non payées » par défaut (ce que l'admin doit traiter en premier).
+  const statusItem = (f: { value: string; label: string; icon: string }) => {
+    const n = counts[f.value] || 0;
+    return `<a class="sb-item st${activeStatus === f.value ? " on" : ""}" href="${f.value ? "?status=" + encodeURIComponent(f.value) : "?"}">` +
+      `<span class="sb-stdot" style="background:${statusColor(f.value)}"></span>` +
+      `<span class="sb-lb">${escapeHtml(f.label)}</span>` +
+      (n > 0 ? `<span class="sb-badge">${n}</span>` : "") +
+      `</a>`;
+  };
+  return (
+    `<aside class="sidebar">` +
+    `<div class="sb-brand"><span class="sb-dot"></span><span class="sb-name">Vape Spot</span><span class="sb-sub">Admin</span></div>` +
+    `<nav class="sb-group">` +
+    item("?", "🛍️", "Commandes", section === "orders" && activeStatus === "", undefined) +
+    item("?view=chat", "💬", "Chat", section === "chat", chatCount) +
+    `</nav>` +
+    `<p class="sb-label">PAR STATUT</p>` +
+    `<nav class="sb-group">` +
+    STATUS_FILTERS.map(statusItem).join("") +
+    `</nav>` +
+    `<p class="sb-label">AUTRES</p>` +
+    `<nav class="sb-group"><div class="sb-empty">À venir</div></nav>` +
+    `<div class="sb-foot"><a class="sb-item" href="#" onclick="logout();return false"><span class="sb-ic">↪</span><span class="sb-lb">Déconnexion</span></a></div>` +
+    `</aside>`
+  );
+}
+
+function bottomBar(section: "orders" | "chat"): string {
+  const b = (href: string, label: string, icon: string, on: boolean) =>
+    `<a class="bb-item${on ? " on" : ""}" href="${href}"><span class="bb-ic">${icon}</span><span class="bb-lb">${escapeHtml(label)}</span></a>`;
+  return (
+    `<nav class="bottombar">` +
+    b("?view=orders", "Commandes", "🛍️", section === "orders") +
+    b("?view=chat", "Chat", "💬", section === "chat") +
+    `<a class="bb-item" href="https://web.telegram.org" target="_blank" rel="noopener"><span class="bb-ic">✈️</span><span class="bb-lb">Telegram</span></a>` +
+    `</nav>`
+  );
+}
+
+function statusColor(v: string): string {
+  switch (v) {
+    case "pending_payment": return "#b45309";
+    case "paid": return "#16a34a";
+    case "at_warehouse": return "#0ea5e9";
+    case "in_transit": return "#7C3AED";
+    case "delivery_failed": return "#dc2626";
+    case "delivered": return "#2563eb";
+    case "cancelled": return "#9ca3af";
+    default: return "#7C3AED";
+  }
+}
+
 function pageShell(title: string, body: string, csrf: string): string {
   return (
     `<!doctype html><html lang="en"><head><meta charset="utf-8">` +
     `<meta name="robots" content="noindex,nofollow"><meta name="viewport" content="width=device-width,initial-scale=1">` +
     `<title>${escapeHtml(title)}</title><style>` +
-    `:root{--bg:#0e1320;--card:#171e30;--edge:#2a3550;--txt:#e8ecf5;--mut:#93a0bc;--acc:#7c9bff;--ok:#33c47d;--warn:#f2a33c;--err:#ff6b6b}` +
+    `:root{--bg:#f6f5fb;--card:#ffffff;--edge:#e7e5ef;--txt:#16151c;--mut:#6f6b85;--acc:#7C3AED;--acc-d:#5b21b6;--accx:#6d28d9;--onacc:#ffffff;--hover:#f4f1fd;--ok:#16a34a;--okbg:#e7f6ee;--warn:#b45309;--warnbg:#fdf3e6;--err:#dc2626;--errbg:#fdeeed}` +
     `*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--txt);min-height:100vh}` +
-    `.wrap{max-width:1020px;margin:0 auto;padding:22px 18px 60px}` +
-    `header{display:flex;align-items:center;justify-content:space-between;margin-bottom:22px}` +
-    `header h1{font-size:19px;margin:0;font-weight:800;letter-spacing:.3px}` +
-    `header .sub{color:var(--mut);font-size:12px;margin-top:3px}` +
-    `.btn{background:var(--acc);color:#0b1020;border:0;border-radius:8px;padding:9px 15px;font-size:13px;font-weight:700;cursor:pointer}` +
-    `.btn.ghost{background:transparent;color:var(--mut);border:1px solid var(--edge)}` +
-    `.btn.green{background:var(--ok);color:#06230f}.btn.danger{background:#3b1414;color:#ffb3b3;border:1px solid #6e2a2a}` +
-    `.btn.kill{background:#2a0a0a;color:#ff6b6b;border:1px solid #8a2f2f}.btn.kill:hover{background:#4a1010}.btn:disabled{opacity:.45;cursor:not-allowed}` +
-    `.card{background:var(--card);border:1px solid var(--edge);border-radius:12px;padding:16px 18px;margin-bottom:14px}` +
+    `a{text-decoration:none;color:inherit}` +
+    // Layout global : sidebar fixe à gauche + contenu à droite.
+    `.app{display:flex;min-height:100vh}` +
+    `.sidebar{width:300px;flex:0 0 300px;background:#fff;border-right:1px solid var(--edge);padding:22px 14px 18px;position:sticky;top:0;height:100vh;overflow-y:auto;display:flex;flex-direction:column;gap:2px}` +
+    `.sb-brand{display:flex;align-items:center;gap:10px;padding:4px 10px 18px}` +
+    `.sb-brand .sb-dot{width:10px;height:10px;border-radius:99px;background:var(--acc)}` +
+    `.sb-brand .sb-name{font-size:16px;font-weight:800;letter-spacing:.2px}` +
+    `.sb-brand .sb-sub{font-size:11px;color:var(--mut);font-weight:600;background:var(--hover);padding:2px 8px;border-radius:99px;margin-left:2px;text-transform:uppercase;letter-spacing:.4px}` +
+    `.sb-label{font-size:11px;font-weight:600;letter-spacing:.12em;color:var(--acc);text-transform:uppercase;padding:16px 10px 6px;margin:0}` +
+    `.sb-group{display:flex;flex-direction:column;gap:1px}` +
+    `.sb-item{display:flex;align-items:center;gap:12px;padding:11px 12px;border-radius:11px;font-size:15px;font-weight:500;color:var(--txt);transition:background .12s}` +
+    `.sb-item:hover{background:var(--hover)}` +
+    `.sb-item.on{background:var(--hover);color:var(--acc);font-weight:700}` +
+    `.sb-item .sb-ic{width:22px;text-align:center;font-size:16px}` +
+    `.sb-item .sb-lb{flex:1;min-width:0}` +
+    `.sb-item.st{padding:8px 12px;font-size:14px;font-weight:500;color:var(--txt)}` +
+    `.sb-item.st.on{background:var(--hover);color:var(--acc);font-weight:700}` +
+    `.sb-stdot{width:8px;height:8px;border-radius:99px;display:inline-block;flex:0 0 8px;margin-left:7px}` +
+    `.sb-badge{min-width:20px;height:20px;padding:0 6px;border-radius:99px;background:var(--acc);color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center}` +
+    `.sb-empty{font-size:13px;color:var(--mut);padding:10px 12px;font-style:italic}` +
+    `.sb-foot{margin-top:auto;padding-top:10px;border-top:1px solid var(--edge)}` +
+    `.main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:100vh}` +
+    // Header en haut (titre + sous-titre), aligné avec le contenu.
+    `.topbar{display:flex;align-items:center;gap:14px;padding:20px 26px 6px}` +
+    `.topbar h1{font-size:21px;margin:0;font-weight:800;letter-spacing:.2px}` +
+    `.topbar .sub{color:var(--mut);font-size:12.5px;margin-top:3px}` +
+    `.topbar .burger{display:none;background:transparent;border:1px solid var(--edge);border-radius:9px;width:38px;height:38px;font-size:18px;cursor:pointer;color:var(--txt)}` +
+    `.content{padding:12px 26px 92px;flex:1;max-width:1180px;width:100%}` +
+    // Barre basse fixe à 3 boutons (Commandes · Chat · Telegram).
+    `.bottombar{position:fixed;left:0;right:0;bottom:0;z-index:30;background:#fff;border-top:1px solid var(--edge);display:flex;justify-content:center;gap:6px;padding:8px;padding-bottom:calc(8px + env(safe-area-inset-bottom,0px))}` +
+    `.bottombar .bb-item{display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 22px;border-radius:12px;font-size:11px;font-weight:600;color:var(--mut)}` +
+    `.bottombar .bb-item.on{color:var(--acc)}` +
+    `.bottombar .bb-item .bb-ic{font-size:18px}` +
+    // Sur mobile : sidebar repliée, ouverte par le burger en overlay.
+    `@media(max-width:860px){` +
+    `.sidebar{position:fixed;left:0;top:0;bottom:0;z-index:60;transform:translateX(-105%);transition:transform .18s ease}` +
+    `.sidebar.open{transform:translateX(0)}` +
+    `.sb-backdrop{position:fixed;inset:0;background:rgba(20,17,30,.45);z-index:55;display:none}` +
+    `.sb-backdrop.open{display:block}` +
+    `.topbar .burger{display:block}` +
+    `.content{padding:12px 14px 92px}` +
+    `.bottombar{justify-content:space-between;gap:2px}` +
+    `.bottombar .bb-item{padding:7px 8px;flex:1;max-width:120px}` +
+    `` +
+    `}` +
+    // ── Composants existants conservés, repassés en thème clair ──
+    `.btn{background:var(--acc);color:var(--onacc);border:0;border-radius:9px;padding:9px 15px;font-size:13px;font-weight:700;cursor:pointer;display:inline-block}` +
+    `.btn.ghost{background:#fff;color:var(--txt);border:1px solid var(--edge)}` +
+    `.btn.green{background:var(--ok);color:#fff}.btn.danger{background:var(--errbg);color:var(--err);border:1px solid #f3c1c1}` +
+    `.btn.kill{background:var(--errbg);color:var(--err);border:1px solid #efb3b3}.btn.kill:hover{background:#fbd9d9}.btn:disabled{opacity:.45;cursor:not-allowed}` +
+    `.card{background:var(--card);border:1px solid var(--edge);border-radius:14px;padding:16px 18px;margin-bottom:13px;box-shadow:0 1px 2px rgba(30,20,70,.04)}` +
     `.row{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center}` +
     `.mut{color:var(--mut);font-size:13px}.pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:11px;font-weight:700}` +
-    `.pill.pending{background:#3a2f14;color:var(--warn)}.pill.paid{background:#12301c;color:var(--ok)}` +
-    `.pill.cancelled{background:#3b1414;color:#ffb3b3}` +
-    `.pill.other{background:#232c3f;color:var(--mut)}` +
+    `.pill.pending{background:var(--warnbg);color:var(--warn)}.pill.paid{background:var(--okbg);color:var(--ok)}` +
+    `.pill.cancelled{background:var(--errbg);color:var(--err)}` +
+    `.pill.other{background:var(--hover);color:var(--mut)}` +
     `label{display:block;font-size:12px;font-weight:700;color:var(--mut);margin:12px 0 5px;text-transform:uppercase;letter-spacing:.4px}` +
-    `input,select,textarea{width:100%;background:#0e1424;border:1px solid var(--edge);border-radius:8px;color:var(--txt);padding:10px 12px;font-size:14px}` +
+    `input,select,textarea{width:100%;background:#fff;border:1px solid var(--edge);border-radius:9px;color:var(--txt);padding:10px 12px;font-size:14px}` +
     `textarea{min-height:84px;resize:vertical;font-family:ui-monospace,Consolas,monospace;font-size:12px}` +
     `.grid{display:grid;grid-template-columns:1fr;gap:14px}.login-card{max-width:380px;margin:9vh auto 0}` +
-    `details.pre{background:#0a0f1c;border:1px solid var(--edge);border-radius:10px;margin-top:12px;padding:10px 12px}` +
+    `details.pre{background:#faf9ff;border:1px solid var(--edge);border-radius:12px;margin-top:12px;padding:10px 12px}` +
     `details.pre summary{cursor:pointer;color:var(--acc);font-size:13px;font-weight:700}` +
-    `iframe.mail{width:100%;height:460px;border:1px solid var(--edge);border-radius:8px;background:#fff;margin-top:10px}` +
-    `.banner{padding:11px 15px;border-radius:9px;margin:0 0 14px;font-size:14px;display:none}` +
-    `.banner.ok{background:#12301c;color:#8fe6b4;display:block}.banner.err{background:#3b1414;color:#ffb3b3;display:block}` +
+    `iframe.mail{width:100%;height:460px;border:1px solid var(--edge);border-radius:9px;background:#fff;margin-top:10px}` +
+    `.banner{padding:11px 15px;border-radius:10px;margin:0 0 14px;font-size:14px;display:none}` +
+    `.banner.ok{background:var(--okbg);color:var(--ok);display:block}.banner.err{background:var(--errbg);color:var(--err);display:block}` +
     `.empty{color:var(--mut);text-align:center;padding:40px 0;font-size:14px}` +
     `table.mini{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}` +
     `table.mini th{text-align:left;color:var(--mut);font-size:11px;text-transform:uppercase;padding:4px 6px}` +
-    `table.mini td{padding:5px 6px;border-top:1px solid #1f2940}` +
-    `.mgroup{background:#111a2e;border:1px solid var(--edge);border-radius:8px;padding:12px 14px}` +
+    `table.mini td{padding:5px 6px;border-top:1px solid #efeef7}` +
+    `.mgroup{background:#f7f5ff;border:1px solid var(--edge);border-radius:10px;padding:12px 14px}` +
     `.mgroup+.mgroup{margin-top:10px}` +
     `.mhead{font-weight:800;font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--acc);margin-bottom:2px}` +
     `.f2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}` +
     `.filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;align-items:center}` +
-    `.filters .fbtn{background:#171e30;border:1px solid var(--edge);color:var(--mut);border-radius:99px;padding:6px 14px;font-size:12px;font-weight:700;cursor:pointer}` +
-    `.filters .fbtn.on{background:var(--acc);color:#0b1020;border-color:var(--acc)}` +
+    `.filters .fbtn{background:#fff;border:1px solid var(--edge);color:var(--mut);border-radius:99px;padding:6px 14px;font-size:12px;font-weight:700;cursor:pointer}` +
+    `.filters .fbtn.on{background:var(--acc);color:#fff;border-color:var(--acc)}` +
     `.pager{display:flex;gap:10px;align-items:center;justify-content:center;margin-top:18px;color:var(--mut);font-size:13px}` +
     `@media(max-width:480px){.f2{grid-template-columns:1fr}}` +
     `@media(min-width:760px){.grid{grid-template-columns:1fr 1fr}}` +
-    `.chat-ovl{position:fixed;inset:0;background:rgba(8,12,22,.72);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}` +
-    `.chat-box{background:var(--card);border:1px solid var(--edge);border-radius:14px;width:100%;max-width:520px;max-height:86vh;display:flex;flex-direction:column;overflow:hidden}` +
+    `.chat-ovl{position:fixed;inset:0;background:rgba(22,18,34,.5);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}` +
+    `.chat-box{background:var(--card);border:1px solid var(--edge);border-radius:15px;width:100%;max-width:520px;max-height:86vh;display:flex;flex-direction:column;overflow:hidden}` +
     `.chat-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid var(--edge);font-size:13px;color:var(--mut);font-weight:700}` +
     `.chat-head .who{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}` +
     `.chat-head b{color:var(--txt)}` +
     `.chat-x{background:transparent;border:0;color:var(--mut);font-size:22px;cursor:pointer;line-height:1}` +
-    `.chat-body{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:9px;background:#0a0f1c}` +
-    `.chatrow{max-width:80%;padding:8px 11px;border-radius:12px;font-size:13px;line-height:1.45;white-space:pre-wrap;word-break:break-word;position:relative}` +
-    `.chatrow.me{align-self:flex-end;background:var(--acc);color:#0b1020}` +
-    `.chatrow.them{align-self:flex-start;background:#232c3f;color:var(--txt)}` +
+    `.chat-body{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:9px;background:#fbfaff}` +
+    `.chatrow{max-width:80%;padding:8px 11px;border-radius:13px;font-size:13px;line-height:1.45;white-space:pre-wrap;word-break:break-word;position:relative}` +
+    `.chatrow.me{align-self:flex-end;background:var(--acc);color:#fff}` +
+    `.chatrow.them{align-self:flex-start;background:#f0edf9;color:var(--txt)}` +
     `.chatrow.sys{align-self:center;background:transparent;border:1px solid var(--edge);color:var(--mut);font-style:italic;text-align:center;max-width:92%}` +
-    `.chatrow .ctime{display:block;font-size:10px;opacity:.72;margin-top:3px;text-align:right}` +
-    `.chatrow .ci{max-width:210px;border-radius:8px;display:block}` +
+    `.chatrow .ctime{display:block;font-size:10px;opacity:.8;margin-top:3px;text-align:right}` +
+    `.chatrow .ci{max-width:210px;border-radius:9px;display:block}` +
     `.chat-empty{color:var(--mut);text-align:center;padding:28px 0;font-size:13px}` +
-    `.csplit{display:grid;grid-template-columns:290px 1fr;gap:14px;height:calc(100vh - 205px);min-height:360px}` +
+    `.csplit{display:grid;grid-template-columns:330px 1fr;gap:14px;height:calc(100vh - 210px);min-height:400px}` +
     `@media(max-width:740px){.csplit{grid-template-columns:1fr;height:auto}.clist{max-height:230px}}` +
-    `.clist{background:var(--card);border:1px solid var(--edge);border-radius:12px;overflow-y:auto;padding:8px}` +
+    `.clist{background:var(--card);border:1px solid var(--edge);border-radius:14px;overflow-y:auto;padding:6px}` +
     `.clist-title{font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--mut);font-weight:700;padding:6px 8px}` +
-    `.thread-item{display:block;width:100%;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--edge);padding:10px 8px;cursor:pointer;color:var(--txt);font-family:inherit;border-radius:6px}` +
-    `.thread-item:hover{background:#1c2742}` +
-    `.thread-item.active{background:#1e2a4a;border-left:3px solid var(--acc)}` +
+    `.thread-item{display:flex;flex-direction:column;gap:3px;width:100%;text-align:left;background:transparent;border:0;border-bottom:1px solid #f0eef8;padding:11px 10px;cursor:pointer;color:var(--txt);font-family:inherit;border-radius:10px}` +
+    `.thread-item:hover{background:var(--hover)}` +
+    `.thread-item.active{background:var(--hover)}` +
     `.ti-top{display:flex;justify-content:space-between;gap:8px;align-items:center}` +
-    `.ti-who{font-weight:700;font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}` +
-    `.ti-time{color:var(--mut);font-size:10px;white-space:nowrap}` +
-    `.ti-flag{margin-top:4px;font-size:10.5px;color:#ffc46b;font-weight:600;letter-spacing:.2px}` +
-    `.cthread{background:var(--card);border:1px solid var(--edge);border-radius:12px;display:flex;flex-direction:column;overflow:hidden}` +
+    `.ti-who{font-weight:700;font-size:14px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}` +
+    `.ti-time{color:var(--mut);font-size:11px;white-space:nowrap}` +
+    `.ti-last{font-size:12.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:8px}` +
+    `.ti-unread{min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:var(--acc);color:#fff;font-size:10.5px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:0 0 auto}` +
+    `.ti-flag{margin-top:3px;font-size:11px;color:var(--warn);font-weight:600;letter-spacing:.2px}` +
+    `.cthread{background:var(--card);border:1px solid var(--edge);border-radius:14px;display:flex;flex-direction:column;overflow:hidden}` +
     `.cthread-empty{color:var(--mut);text-align:center;padding:48px 0;font-size:14px}` +
-    `.chat-body2{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:9px;background:#0a0f1c}` +
+    `.chat-body2{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:9px;background:#fbfaff}` +
     `.composer{border-top:1px solid var(--edge);padding:10px;display:flex;flex-direction:column;gap:9px;background:var(--card)}` +
     `.composer textarea{min-height:56px;resize:vertical}` +
     `.composer .tools{display:flex;gap:8px;align-items:center;justify-content:flex-end}` +
-    `.cprev{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:7px;background:#0a0f1c;border:1px solid var(--edge);border-radius:8px}` +
+    `.cprev{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:7px;background:#f7f5ff;border:1px solid var(--edge);border-radius:10px}` +
     `.cprev-item{position:relative}` +
-    `.cprev-item img{width:88px;height:88px;object-fit:cover;border-radius:6px;display:block}` +
-    `.cprev-x{position:absolute;top:-8px;right:-8px;background:#4a1010;color:#ffb3b3;border:1px solid #8a2f2f;border-radius:99px;width:20px;height:20px;line-height:1;cursor:pointer;font-size:13px;font-weight:700}` +
-    `.rdel{position:absolute;top:3px;left:3px;background:rgba(20,25,40,.9);color:#ff9b9b;border:1px solid #8a2f2f;border-radius:6px;width:22px;height:22px;line-height:1;cursor:pointer;font-size:12px;opacity:0;transition:opacity .12s;z-index:2}` +
+    `.cprev-item img{width:88px;height:88px;object-fit:cover;border-radius:7px;display:block}` +
+    `.cprev-x{position:absolute;top:-8px;right:-8px;background:var(--errbg);color:var(--err);border:1px solid #efb3b3;border-radius:99px;width:20px;height:20px;line-height:1;cursor:pointer;font-size:13px;font-weight:700}` +
+    `.rdel{position:absolute;top:3px;left:3px;background:#fff;color:var(--err);border:1px solid #efb3b3;border-radius:6px;width:22px;height:22px;line-height:1;cursor:pointer;font-size:12px;opacity:0;transition:opacity .12s;z-index:2}` +
     `.chatrow:hover .rdel{opacity:1}` +
-    `</style></head><body><div class="wrap">${body}</div>` +
-    `<script>window.__csrf=${JSON.stringify(csrf)};</script></body></html>`
+    `</style></head><body><div class="app">` +
+    `<div class="sb-backdrop" id="sbBackdrop" onclick="closeSidebar()"></div>` +
+    `${body}` +
+    `</div>` +
+    `<script>` +
+    `window.__csrf=${JSON.stringify(csrf)};` +
+    `function toggleSidebar(){var s=document.getElementById('sidebar'),b=document.getElementById('sbBackdrop');if(!s)return;var o=s.classList.toggle('open');b.classList.toggle('open',o)}` +
+    `function closeSidebar(){var s=document.getElementById('sidebar'),b=document.getElementById('sbBackdrop');if(s)s.classList.remove('open');if(b)b.classList.remove('open')}` +
+    `async function logout(){await fetch(location.pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'logout'})});location.href='?'+location.hash}` +
+    `</script></body></html>`
   );
 }
 
 function loginPage(): string {
   return pageShell(
     "VapeSpot Admin",
-    `<header><h1>VapeSpot Admin</h1><div class="sub">Restricted access</div></header>` +
+    `<div class="main"><div class="content" style="max-width:460px;margin:0 auto;padding-top:8vh">` +
+      `<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px"><span style="width:10px;height:10px;border-radius:99px;background:var(--acc)"></span><b style="font-size:18px">Vape Spot Admin</b></div>` +
+      `<div class="mut" style="margin-bottom:16px">Restricted access</div>` +
       `<div class="banner" id="banner"></div>` +
-      `<div class="card login-card"><form id="login">` +
+      `<div class="card login-card" style="margin:0"><form id="login">` +
       `<label>Password</label><input type="password" id="pw" autofocus autocomplete="current-password">` +
       `<div style="margin-top:14px"><button class="btn" type="submit" style="width:100%">Sign in</button></div>` +
-      `</form></div><script>` +
+      `</form></div>` +
+      `</div></div><script>` +
       `document.getElementById('login').onsubmit=async ev=>{ev.preventDefault();` +
       `const r=await fetch(location.pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'login',password:document.getElementById('pw').value})});` +
       `const j=await r.json();const b=document.getElementById('banner');` +
@@ -397,31 +516,40 @@ function statusActionsHTML(o: Order, csrf: string, canSend: boolean): string {
 }
 
 /** Filtres de statut (barre en haut de l'admin) — labels lisibles pour l'admin. */
-const STATUS_FILTERS: Array<{ value: string; label: string }> = [
-  { value: "", label: "All" },
-  { value: "pending_payment", label: "Pending payment" },
-  { value: "paid", label: "Paid" },
-  { value: "at_warehouse", label: "In warehouse" },
-  { value: "in_transit", label: "On the way" },
-  { value: "delivery_failed", label: "Delivery failed" },
-  { value: "delivered", label: "Delivered" },
-  { value: "cancelled", label: "Cancelled" },
+type StatusFilter = { value: string; label: string; icon: string };
+const STATUS_FILTERS: StatusFilter[] = [
+  { value: "all", label: "All orders", icon: "◉" },
+  { value: "pending_payment", label: "Pending payment", icon: "⏳" },
+  { value: "paid", label: "Paid", icon: "✓" },
+  { value: "at_warehouse", label: "In warehouse", icon: "📦" },
+  { value: "in_transit", label: "On the way", icon: "🚚" },
+  { value: "delivery_failed", label: "Delivery failed", icon: "⚠️" },
+  { value: "delivered", label: "Delivered", icon: "🏁" },
+  { value: "cancelled", label: "Cancelled", icon: "✕" },
 ];
+
+// Vue « Commandes » par défaut : l'admin ne voit QUE les commandes qui n'ont PAS
+// encore été marquées « paid » (la pile à traiter en priorité). Pour voir une
+// autre tranche (paid, delivered, cancelled…), elle va dans le sidebar et
+// choisit l'option qui convient. « All orders » = tout.
+const DEFAULT_STATUSES = new Set(["pending_payment"]);
 
 const PAGE_SIZE = 20;
 
 function filterBar(active: string): string {
-  const chip = (f: { value: string; label: string }) =>
-    `<a class="fbtn${f.value === active ? " on" : ""}" href="?status=${encodeURIComponent(f.value)}">${escapeHtml(f.label)}</a>`;
+  const raw = active === "all" || active === "" ? "all" : active;
+  const chip = (f: StatusFilter) =>
+    `<a class="fbtn${f.value === raw ? " on" : ""}" href="?status=${encodeURIComponent(f.value)}">${escapeHtml(f.label)}</a>`;
   return `<div class="filters">${STATUS_FILTERS.map(chip).join("")}</div>`;
 }
 
 function pager(page: number, pages: number, status: string): string {
   if (pages <= 1) return "";
+  const s = status === "" ? "all" : status;
   const link = (n: number, label: string, disabled: boolean) =>
     disabled
       ? `<span style="opacity:.4">${label}</span>`
-      : `<a class="fbtn" href="?status=${encodeURIComponent(status)}&page=${n}" style="text-decoration:none">${label}</a>`;
+      : `<a class="fbtn" href="?status=${encodeURIComponent(s)}&page=${n}" style="text-decoration:none">${label}</a>`;
   return (
     `<div class="pager">` +
     link(page - 1, "‹ Prev", page <= 1) +
@@ -497,14 +625,9 @@ async function listConversations(env: any): Promise<any[]> {
   return out;
 }
 
-// Lien de bascule commandes ↔ conversations (présent dans les deux headers).
-function conversationsToggle(): string {
-  return `<a class="fbtn" href="?view=conversations" style="text-decoration:none">💬 Conversations</a>`;
-}
-
 // Vue « all conversations » : un thread par ligne (identité + dernière activité),
 // bouton Open ouvrant le même modal que côté commandes, via openChatById.
-function chatAdminPage(convs: any[], csrf: string): string {
+function chatAdminPage(convs: any[], csrf: string, chatCount: number): string {
   const threadRows = convs.length
     ? convs
         .map((c: any) => {
@@ -513,9 +636,14 @@ function chatAdminPage(convs: any[], csrf: string): string {
             (c.label ? `Visitor ${String(c.label)}` : "Visitor") +
             (c.orderNumber ? ` · ${c.orderNumber}` : "") +
             (c.email ? ` · ${c.email}` : "");
+          const last = c.lastText ? String(c.lastText).replace(/\s+/g, " ").slice(0, 40) : "";
+          const lastLabel = c.lastFrom === "admin" ? `You: ${last}` : last;
           return (
             `<button class="thread-item" data-cid="${escapeHtml(String(c.clientId ?? ""))}" onclick="openThread(this.dataset.cid)">` +
             `<div class="ti-top"><span class="ti-who">${escapeHtml(label)}</span><span class="ti-time">${escapeHtml(when)}</span></div>` +
+            `<div class="ti-last"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis">${escapeHtml(lastLabel) || "—"}</span>` +
+            (c.unread ? `<span class="ti-unread">${Math.min(Number(c.unread) || 0, 99)}</span>` : ``) +
+            `</div>` +
             (c.returning ? `<div class="ti-flag">🔄 Previous customer — had a purged chat</div>` : ``) +
             `</button>`
           );
@@ -523,7 +651,7 @@ function chatAdminPage(convs: any[], csrf: string): string {
         .join("")
     : `<div class="empty" style="padding:22px 8px">No conversations yet — when a visitor opens the chat or sends a message, it appears here (even without an order).</div>`;
 
-  // Agencement : liste des fils à gauche, fil interactif à droite. Phase 1.
+  const counts: Record<string, number> = {}; // sidebar : aucun statut pertinent en vue chat
   const script =
     `const bell=(ok,txt)=>{const n=document.getElementById('banner');n.className='banner '+(ok?'ok':'err');n.textContent=(txt!==undefined)?txt:''};` +
     `function escChat(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}` +
@@ -549,14 +677,18 @@ function chatAdminPage(convs: any[], csrf: string): string {
   return (
     pageShell(
       "VapeSpot Admin",
-      `<header><div><h1>VapeSpot Admin</h1><div class="sub">Chat · ${convs.length} thread(s) · newest first</div></div>` +
-        `<a class="btn ghost" href="?">← Orders</a></header>` +
+      sidebarHTML("chat", "", counts, chatCount) +
+        `<div class="main">` +
+        `<header class="topbar"><button class="burger" onclick="toggleSidebar()">☰</button>` +
+        `<div><h1>Chat</h1><div class="sub">${convs.length} conversation(s) · newest first · pick a thread, then reply from the page</div></div></header>` +
+        `<div class="content">` +
         `<div class="banner" id="banner"></div>` +
-        `<div style="margin:8px 0"><a class="fbtn" href="?">Orders</a> <span class="fbtn on">💬 Chat</span>` +
-        `<span class="mut">&nbsp;— pick a thread, then reply from the page. The customer sees « Support is typing… » while you type.</span></div>` +
         `<div id="split" class="csplit">` +
-        `<div class="clist"><div class="clist-title">Threads</div><div id="threads">${threadRows}</div></div>` +
+        `<div class="clist"><div><div class="clist-title">Conversations</div><div id="threads">${threadRows}</div></div></div>` +
         `<div class="cthread" id="cthread"><div class="cthread-empty">Select a conversation to reply.</div></div>` +
+        `</div>` +
+        `</div>` +
+        bottomBar("chat") +
         `</div>` +
         `<script>${script}</script>`,
       csrf
@@ -564,9 +696,12 @@ function chatAdminPage(convs: any[], csrf: string): string {
   );
 }
 
-function adminPage(orders: Order[], csrf: string, status: string, page: number): string {
+function adminPage(orders: Order[], csrf: string, status: string, page: number, chatCount: number): string {
+  // status: ""  → pile par défaut (non payées) ; "all" → tout ; sinon un statut précis.
   const filtered =
-    status === "" ? orders : orders.filter((o) => o.status === status);
+    status === "all" ? orders
+    : status === "" ? orders.filter((o) => DEFAULT_STATUSES.has(o.status))
+    : orders.filter((o) => o.status === status);
   const total = filtered.length;
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const cur = Math.min(Math.max(1, page), pages);
@@ -574,22 +709,31 @@ function adminPage(orders: Order[], csrf: string, status: string, page: number):
   const cards = slice.length
     ? slice.map((o) => orderCard(o, csrf)).join("")
     : `<div class="empty">No orders in this view yet.</div>`;
-  const sub = status ? `${total} × ${status.replace(/_/g, " ")}` : `${orders.length} orders`;
+  const sub =
+    status === "all" ? `${orders.length} orders total`
+    : status === "" ? `${total} to treat — not paid yet`
+    : `${total} × ${status.replace(/_/g, " ")}`;
+  const counts: Record<string, number> = {};
+  for (const o of orders) counts[o.status] = (counts[o.status] || 0) + 1;
   return (
     pageShell(
       "VapeSpot Admin",
-      `<header><div><h1>VapeSpot Admin</h1><div class="sub">${sub} · secret URL · noindex · ${PAGE_SIZE} per page</div></div>` +
-        `<button class="btn ghost" onclick="logout()">Log out</button></header>` +
+      sidebarHTML("orders", status, counts, chatCount) +
+        `<div class="main">` +
+        `<header class="topbar"><button class="burger" onclick="toggleSidebar()">☰</button>` +
+        `<div><h1>Commandes</h1><div class="sub">${escapeHtml(sub)} · ${PAGE_SIZE} per page</div></div></header>` +
+        `<div class="content">` +
         `<div class="banner" id="banner"></div>` +
         filterBar(status) +
-        `<div style="margin:6px 0">${conversationsToggle()}<span class="mut"> — open a chat thread to see the conversation with a customer or a visitor</span></div>` +
         `<div id="cards">${cards}</div>` +
         pager(cur, pages, status) +
+        `</div>` +
+        bottomBar("orders") +
+        `</div>` +
         `<script>` +
         `const bell=(ok,txt)=>{const n=document.getElementById('banner');n.className='banner '+(ok?'ok':'err');n.textContent=(txt!==undefined)?txt:''};` +
         `const orderId=el=>{for(let n=el;n;n=n.parentElement)if(n.dataset&&n.dataset.id)return n.dataset.id};` +
         `const readCsrf=el=>{const h=el.closest('.pay-form')&&el.closest('.pay-form').querySelector('input[name=_csrf]');return h?h.value:window.__csrf};` +
-        `async function logout(){await fetch(location.pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'logout'})});location.reload()}` +
         `const gv=(f,n)=>{const el=f.querySelector('input[name="'+n+'"]');return el?(el.value||'').trim():''};` +
         `const payFields=f=>{const o={};` +
         `const pn=gv(f,'payid_name'),pid=gv(f,'payid');if(pn||pid){const p={};if(pn)p.name=pn;if(pid)p.payid=pid;o.payid=p}` +
@@ -717,19 +861,20 @@ export async function onRequestGet(context: any): Promise<Response> {
 
   const csrf = cookie ? await csrfToken(env.COOKIE_SECRET, cookie) : "";
   const url0 = new URL(context.request.url);
-  if (String(url0.searchParams.get("view") ?? "") === "conversations") {
+  const convsCount = (await listConversations(env)).length;
+  if (String(url0.searchParams.get("view") ?? "") === "chat") {
     // Vue « chat » : TOUS les fils, y compris visiteurs sans commande, répondables.
     const convs = await listConversations(env);
-    return new Response(chatAdminPage(convs, csrf), {
+    return new Response(chatAdminPage(convs, csrf, convsCount), {
       headers: { "content-type": "text/html; charset=utf-8", "x-robots-tag": "noindex" },
     });
   }
   const orders = (await listOrders(env)).filter((o) => o.status !== "expired");
   const url = new URL(context.request.url);
   const status = String(url.searchParams.get("status") ?? "");
-  const statusOk = STATUS_FILTERS.some((f) => f.value === status);
+  const statusOk = status === "" || STATUS_FILTERS.some((f) => f.value === status);
   const page = Math.max(1, parseInt(String(url.searchParams.get("page") ?? "1"), 10) || 1);
-  return new Response(adminPage(orders, csrf, statusOk ? status : "", page), {
+  return new Response(adminPage(orders, csrf, statusOk ? status : "", page, convsCount), {
     headers: { "content-type": "text/html; charset=utf-8", "x-robots-tag": "noindex" },
   });
 }
