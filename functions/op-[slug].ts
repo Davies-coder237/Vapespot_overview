@@ -120,6 +120,18 @@ function sidebarHTML(section: "orders" | "chat", activeStatus: string, counts: R
   );
 }
 
+// Header d'app partagé : burger (mobile) + marque « Vape Spot Admin » + titre de
+// page + sous-titre. Utilisé par les pages Commandes et Chat pour un rendu constant.
+function topHeader(pageTitle: string, sub: string): string {
+  return (
+    `<header class="topbar"><button class="burger" onclick="toggleSidebar()">☰</button>` +
+    `<span class="tb-dot"></span>` +
+    `<div class="tb-brand">Vape Spot&nbsp;Admin</div>` +
+    `<div class="tb-sep"></div>` +
+    `<div class="tb-titlewrap"><h1>${escapeHtml(pageTitle)}</h1><div class="sub">${sub}</div></div></header>`
+  );
+}
+
 function bottomBar(section: "orders" | "chat"): string {
   const b = (href: string, label: string, icon: string, on: boolean) =>
     `<a class="bb-item${on ? " on" : ""}" href="${href}"><span class="bb-ic">${icon}</span><span class="bb-lb">${escapeHtml(label)}</span></a>`;
@@ -177,6 +189,9 @@ function pageShell(title: string, body: string, csrf: string): string {
     // Header d'app en haut : bandeau fixe, fond blanc, bordure basse, dot violet.
     `.topbar{position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:12px;padding:14px 26px;background:rgba(255,255,255,.94);backdrop-filter:blur(6px);border-bottom:1px solid var(--edge)}` +
     `.topbar .tb-dot{width:11px;height:11px;border-radius:99px;background:var(--acc);flex:0 0 auto}` +
+    `.topbar .tb-brand{font-size:13px;font-weight:800;letter-spacing:.1px;color:var(--acc);white-space:nowrap}` +
+    `.topbar .tb-sep{width:1px;height:22px;background:var(--edge);flex:0 0 auto}` +
+    `.topbar .tb-titlewrap{min-width:0}` +
     `.topbar h1{font-size:19px;margin:0;font-weight:800;letter-spacing:.2px;line-height:1.2}` +
     `.topbar .sub{color:var(--mut);font-size:12.5px;margin-top:2px;line-height:1.35}` +
     `.topbar .burger{display:none;background:transparent;border:1px solid var(--edge);border-radius:9px;width:38px;height:38px;font-size:18px;cursor:pointer;color:var(--txt);flex:0 0 auto}` +
@@ -690,8 +705,7 @@ function chatAdminPage(convs: any[], csrf: string, chatCount: number): string {
       "VapeSpot Admin",
       sidebarHTML("chat", "", counts, chatCount) +
         `<div class="main">` +
-        `<header class="topbar"><button class="burger" onclick="toggleSidebar()">☰</button><span class="tb-dot"></span>` +
-        `<div><h1>Chat</h1><div class="sub">${convs.length} conversation(s) · newest first · pick a thread, then reply from the page</div></div></header>` +
+        topHeader("Chat", `${convs.length} conversation(s) · newest first · pick a thread, then reply from the page`) +
         `<div class="content">` +
         `<div class="banner" id="banner"></div>` +
         `<div id="split" class="csplit">` +
@@ -731,8 +745,7 @@ function adminPage(orders: Order[], csrf: string, status: string, page: number, 
       "VapeSpot Admin",
       sidebarHTML("orders", status, counts, chatCount) +
         `<div class="main">` +
-        `<header class="topbar"><button class="burger" onclick="toggleSidebar()">☰</button><span class="tb-dot"></span>` +
-        `<div><h1>Commandes</h1><div class="sub">${escapeHtml(sub)} · ${PAGE_SIZE} per page</div></div></header>` +
+        topHeader("Commandes", `${escapeHtml(sub)} · ${PAGE_SIZE} per page`) +
         `<div class="content">` +
         `<div class="banner" id="banner"></div>` +
         `<div id="cards">${cards}</div>` +
