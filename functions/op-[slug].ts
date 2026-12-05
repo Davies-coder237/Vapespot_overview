@@ -86,6 +86,32 @@ async function storePhotoBytes(env: any, cid: string, bytes: ArrayBuffer): Promi
   }
 }
 
+// 04/12 FIX quota KV : la Pages function écrit ses commandes (order:<id>) via ce DO
+// (binding worker, budget dispo) au lieu de son propre binding KV, épuisé pour la
+// journée (« KV put() limit exceeded for the day »). Même namespace que
+// VAPESPOT_ORDERS (binding CHAT_INDEX côté worker). Retourne l'erreur exacte.
+async function storeOrderViaWorker(env: any, order: Order): Promise<string | null> {
+  try {
+    const id = env.CHAT_ROOM.idFromName("chat:store");
+    const stub = env.CHAT_ROOM.get(id);
+    const res = await stub.fetch(
+      new Request("https://x/store-order", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          key: "order:" + order.id,
+          value: JSON.stringify(order),
+        }),
+      })
+    );
+    const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string; detail?: string } | null;
+    if (res.ok && data && data.ok) return null;
+    return (data && (data.detail || data.error)) || "store_failed";
+  } catch {
+    return "store_unreachable";
+  }
+}
+
 // ─────────────────────────── HTML ───────────────────────────
 // ────────────────────────────────────────────────────────────────
 // REFONTE ADMIN — Phase 4. Style épuré/aéré aligné sur le site public :
@@ -1339,13 +1365,11 @@ export async function onRequestPost(context: any): Promise<Response> {
       order.expireAt = new Date(new Date(nowIso).getTime() + PAYMENT_WINDOW_MIN * 60_000).toISOString();
       order.notes = `${order.notes ? order.notes + "\n" : ""}[${fmtDate(nowIso)}] payment instructions (②) sent to shop Telegram — ${given} (client window 30 min starts now)`;
       order.updatedAt = nowIso;
-      try {
-        await putOrder(env, order);
-      } catch (e: any) {
-        return json({
-          ok: false,
-          error: `store_failed: ${e && e.message ? e.message : String(e)}`,
-        }, 500);
+      // 04/12 FIX quota KV : écriture par le worker (budget dispo) et non par le
+      // binding Pages (épuisé) — voir storeOrderViaWorker. Erreur exacte remontée.
+      const storeErr = await storeOrderViaWorker(env, order);
+      if (storeErr) {
+        return json({ ok: false, error: `store_failed: ${storeErr}` }, 500);
       }
       // clientId + texte ② (version PLAIN, pas HTML) renvoyés pour que le JS admin
       // ouvre le chat du client avec le message déjà pré-rempli, prêt à envoyer.
