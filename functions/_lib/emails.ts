@@ -200,13 +200,27 @@ function plainPayment(o: Order, pay: PaymentOptions): string {
   const L: string[] = [];
   L.push(`Pay for your order ${o.id}`);
   L.push("");
-  L.push(`Send ${fmtAud(o.totalAud)} to finish your order — your items are reserved for 30 minutes.`);
+  L.push(`Hi${o.customerName ? " " + o.customerName.split(" ")[0] : ""} — your order is reserved. Send ${fmtAud(o.totalAud)} with any of the options below — whichever suits you best.`);
+  L.push("Status: payment pending");
+  L.push("");
+  o.items.forEach((it) => L.push(`${it.name} ×${it.quantity} — A$${(it.priceAud * it.quantity).toFixed(2)}`));
+  L.push(`TOTAL: ${fmtAud(o.totalAud)}`);
+  L.push("");
+  L.push("⏰ YOUR ITEMS ARE RESERVED FOR 30 MINUTES");
+  L.push("Stock is limited and these products are held for you for 30 minutes.");
+  L.push("If payment doesn't arrive in this window, the items go back to stock and another customer who pays first can take them.");
+  L.push("Need more time? Just reply to this message and we'll hold your order.");
+  L.push("");
+  L.push("✅ AFTER YOU PAY");
+  L.push("Reply to this message with a screenshot of the payment and the name of the account it came from. We match it to your order and dispatch immediately.");
   L.push("");
   if (pay.payid && (pay.payid.name || pay.payid.payid)) {
     L.push("① PayID");
     if (pay.payid.name) L.push(`Name: ${pay.payid.name}`);
     if (pay.payid.payid) L.push(`PayID: ${pay.payid.payid}`);
-    L.push("Description: Osko · Reference: OSKO");
+    L.push("Osko payments");
+    L.push("Description: Osko");
+    L.push("Reference: OSKO");
     L.push("");
   }
   if (pay.bank && (pay.bank.bsb || pay.bank.account || pay.bank.name)) {
@@ -214,12 +228,14 @@ function plainPayment(o: Order, pay: PaymentOptions): string {
     if (pay.bank.bsb) L.push(`BSB: ${pay.bank.bsb}`);
     if (pay.bank.account) L.push(`Account: ${pay.bank.account}`);
     if (pay.bank.name) L.push(`Account name: ${pay.bank.name}`);
-    L.push("Description: Osko · Reference: OSKO");
+    L.push("Osko payments");
+    L.push("Description: Osko");
+    L.push("Reference: OSKO");
     L.push("");
   }
   if (pay.btc || pay.usdt) {
     L.push("③ Crypto — save 15%");
-    L.push(`Pay ${fmtAud(Math.ceil(o.totalAud * 0.85))} instead of ${fmtAud(o.totalAud)}.`);
+    L.push(`Pay ${fmtAud(Math.ceil(o.totalAud * 0.85))} instead of ${fmtAud(o.totalAud)} — you save ${fmtAud(o.totalAud - Math.ceil(o.totalAud * 0.85))}.`);
     if (pay.btc) {
       L.push("Bitcoin (BTC)");
       if (pay.btc.address) L.push(`Address: ${pay.btc.address}`);
@@ -231,10 +247,10 @@ function plainPayment(o: Order, pay: PaymentOptions): string {
       if (pay.usdt.network) L.push(`Network: ${pay.usdt.network}`);
     }
     L.push("");
-    L.push("⚠️ Send crypto on the correct network only — funds sent on the wrong network can be lost.");
+    L.push("⚠️ Crypto payments are handled in two separate networks. Send on the correct network only — funds sent on the wrong network can be lost.");
     L.push("");
   }
-  L.push("After you pay, reply here with your payment screenshot and we'll dispatch immediately.");
+  L.push("Questions? Reply to this message — a real person at VapeSpot will get back to you.");
   return L.join("\n");
 }
 
