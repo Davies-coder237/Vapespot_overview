@@ -45,6 +45,31 @@ function fail(msg: string, status = 400) {
   });
 }
 
+// ⚠️ Quota KV free = PAR BINDING : le binding Pages Function (VAPESPOT_ORDERS)
+// est vite épuisé (~1000 écritures/j) → les commandes échouaient avec
+// « couldn't place your order ». FIX : écrire via la route /store-order du
+// Worker dédié (binding CHAT_INDEX du DO), qui partage le MÊME namespace KV
+// mais un budget indépendant. (cf. [[cf-kv-free-write-cap]])
+async function kvPutWorker(env: any, key: string, value: string, expirationTtl?: number): Promise<void> {
+  const stub = env.CHAT_ROOM.idFromName("chat:store");
+  const res = await env.CHAT_ROOM.get(stub).fetch(
+    "https://internal/store-order",
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ key, value, ...(expirationTtl ? { expirationTtl } : {}) }),
+    }
+  );
+  try {
+    const data = await res.json();
+    if (!data || (data as any).ok !== true) {
+      throw new Error("store-order nok: " + JSON.stringify(data));
+    }
+  } catch (e: any) {
+    throw new Error("store-order failed: " + String(e?.message || e));
+  }
+}
+
 export async function onRequestPost({ request, env }: any): Promise<Response> {
   // ── 1. Validation stricte des champs obligatoires ────────────────
   let body: CheckoutBody;
@@ -131,7 +156,13 @@ export async function onRequestPost({ request, env }: any): Promise<Response> {
   const hitRaw = await env.VAPESPOT_ORDERS.get(rateKey);
   const hit = Number(hitRaw ?? 0) + 1;
   if (hit > 10) return fail("too_many_orders", 429);
-  await env.VAPESPOT_ORDERS.put(rateKey, String(hit), { expirationTtl: 15 * 60 });
+  // Écriture via le Worker (quota KV par binding distinct) — best-effort : si
+  // le quota worker est lui aussi épuisé, on ne bloque PAS la commande.
+  try {
+    await kvPutWorker(env, rateKey, String(hit), 15 * 60);
+  } catch {
+    await env.VAPESPOT_ORDERS.put(rateKey, String(hit), { expirationTtl: 15 * 60 }).catch(() => {});
+  }
 
   // ── 3. Géocodage BEST-EFFORT + entrepôt actif le plus proche ──────────
   // Règle 22/11 : l'adresse ne bloque JAMAIS. Si le géocodage échoue (adresse
@@ -190,10 +221,18 @@ export async function onRequestPost({ request, env }: any): Promise<Response> {
     lng: geo ? geo.lng : null,
     route,
   });
-  await putOrder(env, order);
+  try {
+    await kvPutWorker(env, "order:" + order.id, JSON.stringify(order));
+  } catch {
+    await putOrder(env, order);
+  }
   // Mémorise le token → ordre (24 h) pour dédoublonner les retries de CETTE durée.
   if (clientToken) {
-    await env.VAPESPOT_ORDERS.put("checkout-token:" + clientToken, order.id, { expirationTtl: 24 * 3600 });
+    try {
+      await kvPutWorker(env, "checkout-token:" + clientToken, order.id, 24 * 3600);
+    } catch {
+      await env.VAPESPOT_ORDERS.put("checkout-token:" + clientToken, order.id, { expirationTtl: 24 * 3600 }).catch(() => {});
+    }
   }
 
   // ── 6. AUCUN email client ici (supprimé 20/11) ────────────────────
