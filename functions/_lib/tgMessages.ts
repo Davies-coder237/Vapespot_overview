@@ -96,6 +96,81 @@ export function tgPaymentInstructions(o: Order, pay: PaymentOptions): string {
   );
 }
 
+/**
+ * ② Prérempli du CHAT ADMIN (zone de réponse #cmsg) — MÊME structure/blocks
+ * que le message Telegram (`tgPaymentInstructions`) mais en TEXTE PLAIN PROPRE
+ * (sans balises <b>/<i>/<code>) : le widget chat client rend `m.text` en React
+ * texte (pas d'innerHTML), donc des crochets <…> apparaîtraient littéralement.
+ * Emojis, séparateurs, en-têtes de bloc conservés → l'aperçu admin ressemble au
+ * preview/Telegram, et le client reçoit un message propre et lisible.
+ */
+export function chatPaymentInstructions(o: Order, pay: PaymentOptions): string {
+  const CDIV = "─────────────────────────────";
+  const name = o.customerName ? " " + o.customerName.split(" ")[0] : "";
+  const items = o.items.map(
+    (it) => `${it.name} ×${it.quantity} — ${fmtAud(it.priceAud * it.quantity)}`
+  ).join("\n");
+
+  const lines: string[] = [];
+  lines.push(`💳 Pay for your order ${o.id}`);
+  lines.push(`Hi${name} — your order is reserved. Send ${fmtAud(o.totalAud)} with any of the options below — whichever suits you best.`);
+  lines.push(`- Status: payment pending`);
+  lines.push("");
+  lines.push(`📦 ORDER`);
+  lines.push(items);
+  lines.push(`TOTAL: ${fmtAud(o.totalAud)}`);
+  lines.push("");
+  lines.push(`⏰ YOUR ITEMS ARE RESERVED FOR 30 MINUTES`);
+  lines.push(`Stock is limited and these products are held for you for 30 minutes.`);
+  lines.push(`If payment doesn't arrive in this window, the items go back to stock and another customer who pays first can take them.`);
+  lines.push(`Need more time? Just reply to this message and we'll hold your order.`);
+  lines.push("");
+  lines.push(`✅ AFTER YOU PAY`);
+  lines.push(`Reply to this message with a screenshot of the payment and the name of the account it came from. We match it to your order and dispatch immediately.`);
+
+  const payBlocks: string[] = [];
+  if (pay.payid && (pay.payid.name || pay.payid.payid)) {
+    const l: string[] = [`① PAYID`];
+    if (pay.payid.name) l.push(`Name: ${pay.payid.name}`);
+    if (pay.payid.payid) l.push(`PayID: ${pay.payid.payid}`);
+    l.push(`Osko payments`);
+    l.push(`Description: Osko · Reference: OSKO`);
+    payBlocks.push(l.join("\n"));
+  }
+  if (pay.bank && (pay.bank.bsb || pay.bank.account || pay.bank.name)) {
+    const l: string[] = [`② BANK TRANSFER`];
+    if (pay.bank.bsb) l.push(`BSB: ${pay.bank.bsb}`);
+    if (pay.bank.account) l.push(`Account: ${pay.bank.account}`);
+    if (pay.bank.name) l.push(`Account name: ${pay.bank.name}`);
+    l.push(`Osko payments`);
+    l.push(`Description: Osko · Reference: OSKO`);
+    payBlocks.push(l.join("\n"));
+  }
+  if (pay.btc || pay.usdt) {
+    const disc = Math.ceil(o.totalAud * 0.85);
+    const l: string[] = [`③ CRYPTO — SAVE 15% 🪙`, `Pay ${fmtAud(disc)} instead of ${fmtAud(o.totalAud)} — you save ${fmtAud(o.totalAud - disc)}.`];
+    if (pay.btc && (pay.btc.address || pay.btc.network)) {
+      l.push(`Bitcoin (BTC)`);
+      if (pay.btc.address) l.push(`  Address: ${pay.btc.address}`);
+      if (pay.btc.network) l.push(`  Network: ${pay.btc.network}`);
+    }
+    if (pay.usdt && (pay.usdt.address || pay.usdt.network)) {
+      l.push(`USDT (TRC-20)`);
+      if (pay.usdt.address) l.push(`  Address: ${pay.usdt.address}`);
+      if (pay.usdt.network) l.push(`  Network: ${pay.usdt.network}`);
+    }
+    l.push(`⚠️ Crypto payments are handled in two separate networks. Send on the correct network only — funds sent on the wrong network can be lost.`);
+    payBlocks.push(l.join("\n"));
+  }
+  if (payBlocks.length) {
+    lines.push("");
+    lines.push(payBlocks.join(`\n${CDIV}\n`));
+  }
+  lines.push("");
+  lines.push(`Questions? Reply to this message — a real person at VapeSpot will get back to you.`);
+  return lines.join("\n");
+}
+
 /** ③ Félicitations + lien de suivi — jamais de $300. */
 export function tgCongrats(o: Order): string {
   return (

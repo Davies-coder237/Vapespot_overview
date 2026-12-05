@@ -22,7 +22,7 @@ import {
 } from "./_lib/auth";
 import { getOrder, listOrders, putOrder, isExpiredOrder, deleteOrder } from "./_lib/orders";
 import { emailPaymentInstructions, emailCongrats, emailDeparture, emailDelivered, emailCancelled, type PaymentOptions, type PayIdOptions, type BankOptions, type CryptoOptions } from "./_lib/emails";
-import { tgPaymentInstructions, tgCongrats, tgDeparture, tgDelivered, tgCancelled } from "./_lib/tgMessages";
+import { tgPaymentInstructions, chatPaymentInstructions, tgCongrats, tgDeparture, tgDelivered, tgCancelled } from "./_lib/tgMessages";
 import { sendTelegram, replyButtonMarkup } from "./_lib/telegram";
 import type { Order } from "./_lib/types";
 import { PAYMENT_WINDOW_MIN } from "./_lib/types";
@@ -1371,12 +1371,14 @@ export async function onRequestPost(context: any): Promise<Response> {
       if (storeErr) {
         return json({ ok: false, error: `store_failed: ${storeErr}` }, 500);
       }
-      // clientId + texte ② (version PLAIN, pas HTML) renvoyés pour que le JS admin
-      // ouvre le chat du client avec le message déjà pré-rempli, prêt à envoyer.
+      // clientId + texte ② (structure du message Telegram, en texte propre pour
+      // le chat) renvoyés pour que le JS admin ouvre le chat du client avec le
+      // message déjà pré-rempli, prêt à envoyer — SANS balises <b>/<i>/<code>
+      // car le widget chat client rend m.text en texte React (pas d'innerHTML).
       return json({
         ok: true,
         msg: `Message ② (payment instructions) sent to the shop Telegram (${order.id}) — ${given}. Forward it to the customer.`,
-        prefillText: mail.text,
+        prefillText: chatPaymentInstructions(order, payOptions),
         clientId: order.clientId || "",
       });
     }
