@@ -22,7 +22,7 @@ import {
 } from "./_lib/auth";
 import { getOrder, listOrders, putOrder, isExpiredOrder, deleteOrder } from "./_lib/orders";
 import { emailPaymentInstructions, emailCongrats, emailDeparture, emailDelivered, emailCancelled, type PaymentOptions, type PayIdOptions, type BankOptions, type CryptoOptions } from "./_lib/emails";
-import { tgPaymentInstructions, chatPaymentInstructions, tgCongrats, tgDeparture, tgDelivered, tgCancelled } from "./_lib/tgMessages";
+import { tgPaymentInstructions, chatPaymentInstructions, tgCongrats, tgDeparture, tgDelivered, tgCancelled, chatCancelled } from "./_lib/tgMessages";
 import { sendTelegram, replyButtonMarkup } from "./_lib/telegram";
 import type { Order } from "./_lib/types";
 import { PAYMENT_WINDOW_MIN } from "./_lib/types";
@@ -881,7 +881,8 @@ function adminPage(orders: Order[], csrf: string, status: string, page: number, 
         `const body={action:'cancel-order',orderId:orderId(btn),_csrf:readCsrf(btn)};` +
         `const old=btn.textContent;btn.textContent='Cancelling…';btn.disabled=true;` +
         `try{const r=await fetch(location.pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const j=await r.json();` +
-        `if(j.ok){bell(true,'✓ Done');setTimeout(()=>location.reload(),1400)}` +
+        `if(j.ok){bell(true,'✓ Done');const cid=j.clientId||'';if(cid&&j.prefillText){try{sessionStorage.setItem('__prefill',JSON.stringify({cid:cid,text:j.prefillText}))}catch(e){}}` +
+        `if(cid){setTimeout(()=>{location.href=location.pathname+'?view=chat'},600)}else{setTimeout(()=>location.reload(),1400)}}` +
         `else{bell(false,(j&&j.error)||'Request failed');btn.textContent=old;btn.disabled=false}}` +
         `catch(e){bell(false,'Network error — request failed');btn.textContent=old;btn.disabled=false}}` +
         `async function reopenOrder(btn){` +
@@ -1276,11 +1277,22 @@ export async function onRequestPost(context: any): Promise<Response> {
       return json({ ok: false, error: `Message ⑥ failed (${sent.status}) — check the shop Telegram bot` }, 502);
     }
     const nowIso = new Date().toISOString();
+    // Prérempli calculé AVANT mutation du statut : chatCancelled lit `paid` sur
+    // le statut actuel, sinon une commande qu'on vient de passer à "cancelled"
+    // ressemblerait à une commande jamais payée (bloc 💳 YOUR PAYMENT absent).
+    const cancelPrefill = chatCancelled(order);
     order.status = "cancelled";
     order.updatedAt = nowIso;
     order.notes = `${order.notes ? order.notes + "\n" : ""}[${fmtDate(nowIso)}] CANCELLED by admin — message ⑥ sent to shop Telegram`;
     await putOrder(env, order);
-    return json({ ok: true, msg: `Message ⑥ (cancellation) sent to the shop Telegram (${order.id}) — order CANCELLED. Forward it to the customer.` });
+    // Même comportement que send-payment : ouvre le chat admin (#cmsg) avec le
+    // message ⑥ déjà pré-rempli (texte plain) prêt à être transmis au client.
+    return json({
+      ok: true,
+      msg: `Message ⑥ (cancellation) sent to the shop Telegram (${order.id}) — order CANCELLED. Forward it to the customer.`,
+      prefillText: cancelPrefill,
+      clientId: order.clientId || "",
+    });
   }
 
   // ── Étape 4g : réouverture (cancelled → pending_payment) — anti-fausse-manipulation, sans message ──

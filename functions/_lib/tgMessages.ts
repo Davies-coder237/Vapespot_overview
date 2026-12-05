@@ -115,8 +115,10 @@ export function chatPaymentInstructions(o: Order, pay: PaymentOptions): string {
   blocks.push([
     `💳 Pay for your order ${o.id}`,
     `Hi${name} — your order is reserved. Send ${fmtAud(o.totalAud)} with any of the options below — whichever suits you best.`,
-    `- Status: payment pending`,
   ]);
+
+  // 1b. Statut — bloc à part
+  blocks.push([`Status: payment pending`]);
 
   // 2. Order
   blocks.push([
@@ -219,6 +221,35 @@ export function tgDelivered(o: Order): string {
     `🛍️ <b>Delivered — enjoy!</b>\n` +
     `\nOrder <b>${o.id}</b> has been delivered to ${escapeHtml(o.deliveryAddress)}. If anything is missing or damaged, reply to this message and we'll sort it out.`
   );
+}
+
+/**
+ * ⑥ Annulation — version TEXTE PLAIN pour le PRÉREMPLI du chat admin (#cmsg),
+ * même structure que `tgCancelled` mais sans balises <b>/<i>/<code> (le widget
+ * chat client rend m.text en React texte). Séparateurs entre chaque bloc,
+ * comme `chatPaymentInstructions`.
+ */
+export function chatCancelled(o: Order): string {
+  const CDIV = "─────────────────────────────";
+  const paid = o.status === "paid" || o.status === "at_warehouse" || o.status === "in_transit" || o.status === "delivery_failed";
+  const name = o.customerName ? " " + o.customerName.split(" ")[0] : "";
+
+  const blocks: string[][] = [];
+  blocks.push([`Your order ${o.id} was cancelled`, `Hi${name}, your order ${o.id} has been cancelled.`]);
+  blocks.push([
+    o.paymentInstructionsSentAt
+      ? `No payment is needed — if you already sent one, it will be returned.`
+      : `No payment was made, so there's nothing to refund.`,
+  ]);
+  if (paid) {
+    blocks.push([
+      `💳 YOUR PAYMENT`,
+      `We'll arrange a refund of ${fmtAud(o.totalAud)} back to the account you paid from. If anything is unclear, just reply to this message and we'll confirm it's on its way.`,
+    ]);
+  }
+  blocks.push([`If anything looks wrong, reply to this message — a real person will sort it out.`]);
+
+  return blocks.map((b) => b.join("\n")).join(`\n${CDIV}\n`);
 }
 
 /** ⑥ Annulation — même logique que l'email (remboursement si déjà payé). */
