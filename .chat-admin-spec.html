@@ -1,0 +1,264 @@
+<title>Chat admin VapeSpot</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+  :root {
+    --bg: #f7f7f4;
+    --surface: #ffffff;
+    --surface-2: #f0f0eb;
+    --edge: #e3e3dc;
+    --fg: #1a1c18;
+    --mut: #6b6f66;
+    --accent: #7c3aed;
+    --accent-ink: #ffffff;
+    --ok: #1f9d55;
+    --warn: #b45309;
+    --bad: #c0392b;
+    --code: #fbf7ff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0e1320;
+      --surface: #171e30;
+      --surface-2: #1d2738;
+      --edge: #2a3550;
+      --fg: #e8ecf5;
+      --mut: #93a0bc;
+      --accent: #8b5cf6;
+      --accent-ink: #0b1020;
+      --ok: #33c47d;
+      --warn: #f2a33c;
+      --bad: #ff6b6b;
+      --code: #12192b;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0e1320; --surface: #171e30; --surface-2: #1d2738; --edge: #2a3550;
+    --fg: #e8ecf5; --mut: #93a0bc; --accent: #8b5cf6; --accent-ink: #0b1020;
+    --ok: #33c47d; --warn: #f2a33c; --bad: #ff6b6b; --code: #12192b; color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 8vh 6rem; line-height: 1.6; -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; }
+  .kicker { font-size: 12px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+  h1 {
+    font-family: "Space Grotesk", Inter, system-ui, sans-serif;
+    font-size: clamp(30px, 5vw, 42px); line-height: 1.08; margin: 12px 0 10px; text-wrap: balance; font-weight: 700;
+  }
+  .lede { font-size: 17px; color: var(--mut); max-width: 60ch; margin: 0 0 26px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600;
+    background: var(--surface); border: 1px solid var(--edge); border-radius: 999px; padding: 5px 12px; color: var(--mut);
+  }
+  .chip b { color: var(--fg); font-weight: 700; }
+  .rule { height: 1px; background: var(--edge); margin: 34px 0; }
+  h2 {
+    font-family: "Space Grotesk", Inter, system-ui, sans-serif;
+    font-size: 22px; margin: 44px 0 10px; line-height: 1.2; text-wrap: balance;
+  }
+  h3 { font-size: 16px; margin: 26px 0 8px; }
+  p { margin: 0 0 14px; max-width: 68ch; }
+  ul, ol { margin: 0 0 16px; padding-left: 22px; max-width: 70ch; }
+  li { margin-bottom: 7px; }
+  strong { color: inherit; }
+  code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: .86em; background: var(--code); border: 1px solid var(--edge); border-radius: 5px; padding: 1px 5px; }
+  .card { background: var(--surface); border: 1px solid var(--edge); border-radius: 14px; padding: 18px 20px; margin: 16px 0; }
+  .card h3 { margin-top: 0; }
+  .callout { border-left: 3px solid var(--accent); background: var(--surface); border-radius: 10px; padding: 14px 18px; margin: 18px 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 14px 0; }
+  th { text-align: left; color: var(--mut); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; padding: 8px 10px; border-bottom: 2px solid var(--edge); }
+  td { padding: 10px; border-bottom: 1px solid var(--edge); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+  .pill.ok { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
+  .pill.warn { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
+  .pill.bad { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+  .pill.accent { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
+  .step { display: flex; gap: 12px; margin-bottom: 14px; }
+  .stepn { flex: 0 0 auto; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 13px; display: flex; align-items: center; justify-content: center; }
+  .stepb h4 { margin: 2px 0 3px; font-size: 15px; }
+  .stepb p { margin: 0; font-size: 14px; color: var(--mut); }
+  .btnline { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; background: var(--surface-2); border: 1px solid var(--edge); border-radius: 10px; padding: 8px 12px; display: inline-block; margin: 2px 0; }
+  @media (max-width: 560px) {
+    .tablewrap { overflow-x: auto; }
+    table { min-width: 520px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<header>
+  <div class="kicker">VapeSpot · Admin unifié</div>
+  <h1>Chat admin</h1>
+  <div class="meta">
+    <span class="chip">Statut <b>Proposition</b></span>
+    <span class="chip">Date <b>04/12/2026</b></span>
+    <span class="chip">Version <b>v1</b></span>
+    <span class="chip">Périmètre <b>Chat + refonte admin</b></span>
+  </div>
+  <p class="lede">
+    Gérer les conversations du chat depuis une page admin sur le site — répondre, montrer « Support is
+    typing… », supprimer un message, purger une discussion — et réorganiser l'espace admin (Commandes + Chat)
+    pour qu'il soit moins chargé.
+  </p>
+</header>
+
+<main class="wrap">
+  <div class="rule"></div>
+
+  <h2>1. Objectif</h2>
+  <p>
+    Aujourd'hui, l'admin répond au chat <strong>depuis Telegram</strong> (@vapespot_store). On veut déplacer la
+    gestion du chat vers une <strong>page d'admin sur le site</strong>, où l'admin voit la conversation comme un vrai fil,
+    répond dedans, supprime un message, et purge une discussion entière. Telegram reste <strong>uniquement pour
+    notifier</strong> l'admin qu'un client a écrit — on n'y répond plus.
+  </p>
+  <p>Deux suppressions sont demandées, gérées depuis cette page :</p>
+  <ul>
+    <li><strong>Supprimer un message</strong> — le sien (celui qu'il a envoyé par erreur) comme celui du client, même si le client l'a déjà vu.</li>
+    <li><strong>Purger une conversation</strong> — le client qui revient sur le site et rouvre le chat trouve un écran vide, comme une nouvelle discussion.</li>
+  </ul>
+
+  <h2>2. Décisions retenues</h2>
+  <div class="callout">
+    <ul style="margin:0">
+      <li><strong>Page admin web</strong> (et non des boutons dans Telegram) pour répondre, supprimer, purger.</li>
+      <li><strong>Telegram gardé pour les notifications</strong> seulement : alerter l'admin d'un nouveau message client.</li>
+      <li><strong>Un seul espace admin</strong> avec deux onglets — <strong>Commandes</strong> et <strong>Chat</strong> — pour éviter de multiplier les pages secrètes.</li>
+      <li><strong>Refonte visuelle</strong> de l'admin pour « l'aérer » : moins dense, plus lisible.</li>
+    </ul>
+  </div>
+
+  <h2>3. État des lieux</h2>
+  <p>Ce qui existe déjà et peut être réutilisé (pas de re-partie de zéro) :</p>
+  <table>
+    <thead><tr><th>Brique</th><th>Où</th><th>État</th></tr></thead>
+    <tbody>
+      <tr><td>Connexion admin</td><td><code>/op-…</code></td><td>✅ mot de passe + cookie HMAC + CSRF</td></tr>
+      <tr><td>Liste des conversations</td><td><code>op-[slug].ts</code></td><td>✅ via l'index <code>chat-index:</code> (KV)</td></tr>
+      <tr><td>Visionneuse de chat</td><td><code>op-[slug].ts</code></td><td>✅ lecture seule (action <code>view-chat</code>)</td></tr>
+      <tr><td>Envoi admin &rarr; client</td><td>DO ChatRoom</td><td>✅ route <code>/push</code> (utilisée par le webhook Telegram)</td></tr>
+      <tr><td>« Support is typing… »</td><td>DO ChatRoom</td><td>✅ frame <code>typing</code> + <code>{typing:true}</code></td></tr>
+      <tr><td>Suppression message / purge</td><td>—</td><td>❌ à créer</td></tr>
+    </tbody>
+  </table>
+
+  <h2>4. Parcours utilisateur</h2>
+
+  <div class="step"><div class="stepn">1</div><div class="stepb"><h4>Se connecter</h4><p>Ouvrir la page admin unique, entrer le mot de passe (même sécurité que la page commandes actuelle). Deux onglets : <strong>Commandes</strong> et <strong>Chat</strong>.</p></div></div>
+  <div class="step"><div class="stepn">2</div><div class="stepb"><h4>Choisir une conversation</h4><p>Dans l'onglet Chat, liste des fils (client identifié par n° de commande / « Visitor » + dernière activité), les plus récents d'abord. Cliquer pour l'ouvrir.</p></div></div>
+  <div class="step"><div class="stepn">3</div><div class="stepb"><h4>Répondre</h4><p>Fil en deux colonnes : client à gauche, admin à droite. Cliquer dans la zone d'écriture → le client voit <strong>« Support is typing… »</strong>. Envoyer texte ou photo → le client le reçoit en direct (et reçoit une notification s'il a quitté le site).</p></div></div>
+  <div class="step"><div class="stepn">4</div><div class="stepb"><h4>Supprimer un message</h4><p>Chaque bulle (de l'admin ou du client) a une petite action « supprimer ». Un clic → confirmation → le message disparaît de l'écran du client (s'il est connecté) et de l'historique.</p></div></div>
+  <div class="step"><div class="stepn">5</div><div class="stepb"><h4>Purger une discussion</h4><p>Bouton « Purger » en tête de conversation → confirmation → toute l'historique est vidée : le client revient sur un chat vide. Le fil disparaît de la liste.</p></div></div>
+
+  <h2>5. Comportements attendus</h2>
+  <table>
+    <thead><tr><th>Cas</th><th>Comportement</th></tr></thead>
+    <tbody>
+      <tr><td>Admin écrit<br><span class="pill accent">frappe</span></td><td>Le client connecté voit « Support is typing… » dès que l'admin vise/tape dans la zone d'écriture.</td></tr>
+      <tr><td>Admin envoie un message<br><span class="pill accent">texte / photo</span></td><td>Apparaît dans le fil admin ET chez le client en direct. Si le client n'a aucune connexion ouverte → <strong>Web Push</strong> est envoyé (comportement existant conservé).</td></tr>
+      <tr><td>Admin supprime un message<br><span class="pill warn">message</span></td><td>Disparaît immédiatement à l'écran du client connecté, et n'est plus chargé dans l'historique au prochain accès. Peut être un message de l'admin ou du client.</td></tr>
+      <tr><td>Admin purge la conversation<br><span class="pill bad">conversation</span></td><td>Historique vidée. Client connecté → écran vide immédiatement. Client qui revient → chat neuf. Le fil est retiré de la liste admin.</td></tr>
+      <tr><td>Image supprimée / purgée</td><td>Le référencement <code>/chatimg/…</code> est retiré de la conversation. Les octets KV restants expirent seuls (TTL 7 jours) — nettoyage conseillé mais non bloquant.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>6. Architecture technique proposée</h2>
+  <h3>Socle réutilisé</h3>
+  <p>
+    Même page <code>op-[slug].ts</code> (même login). La vue « Conversations » existante devient l'onglet
+    <strong>Chat</strong> ; la vue commandes devient l'onglet <strong>Commandes</strong>. On étend les actions
+    plutôt que de créer un produit parallèle.
+  </p>
+  <h3>Nouvelles capacités, côté Durable Object (vapespot-orders-do)</h3>
+  <ul>
+    <li><code>deleteMessage(seq)</code> : retire le message de l'historique stocké + diffuse une frame <code>{type:"delete", seq}</code> à toutes les sockets (le client connecté le retire sur place).</li>
+    <li><code>purgeChat()</code> : vide l'historique stocké + diffuse une frame <code>{type:"history", messages:[]}</code> au client connecté + supprime l'entrée <code>chat-index:</code> de la liste.</li>
+  </ul>
+  <h3>Nouvel échange client (widget)</h3>
+  <p>
+    Le widget <code>ChatWidget.tsx</code> gère deux nouvelles frames : <code>type:"delete"</code> (retire un message par <code>seq</code>)
+    et <code>type:"history"</code> vide (déjà compris → purge = réinitialisation). C'est le seul changement côté client.
+  </p>
+  <h3>Nouvelles actions admin (page op)</h3>
+  <p>
+    Trois actions POST (protégées admin + CSRF, comme les existantes), qui parlent au même DO via <code>/push</code> :
+  </p>
+  <div class="btnline">send-chat-message · chat-typing · delete-message · purge-chat</div>
+  <p>
+    L'envoi et la frappe réutilisent exactement les routes déjà utilisées par le webhook Telegram
+    (<code>{text}</code>, <code>{image}</code>, <code>{typing:true}</code> écrite sur le même DO) — aucun nouveau protocole.
+  </p>
+  <h3>Rafraîchissement du fil admin</h3>
+  <p>
+    Relecture en <strong>interrogation légère</strong> de l'action <code>view-chat</code> (toutes les ~3 s) : simple, robuste,
+    cohérent avec le style actuel de l'admin. Un temps réel par WebSocket admin peut être ajouté plus tard (noté hors périmètre v1).
+  </p>
+
+  <h2>7. Sécurité &amp; contraintes</h2>
+  <ul>
+    <li>Authentification admin existante (mot de passe + cookie HMAC + CSRF) — réutilisée telle quelle, aucune nouvelle surface.</li>
+    <li>Page marquée <code>noindex, nofollow</code> (déjà le cas).</li>
+    <li><strong>Jamais de suppression accidentelle de commande :</strong> purger le chat ne touche pas l'ordre ni les données de paiement — uniquement la conversation.</li>
+    <li>Confirmation obligatoire avant supprimer/purger (double clic / bouton dédié).</li>
+    <li>Le client n'a <strong>aucune action de suppression</strong> : seules les frames venant du serveur l'auto-nettoyent.</li>
+    <li><code>do-worker/</code> (wrangler.toml, package.json) reste gitignoré ; secrets jamais commités.</li>
+  </ul>
+
+  <h2>8. Refonte design de l'admin</h2>
+  <p>Objectif : aérer sans casser ce qui fonctionne.</p>
+  <ul>
+    <li><strong>En-tête unifié</strong> avec le logo, l'onglet actif, et le bouton de déconnexion.</li>
+    <li><strong>Deux onglets</strong> « Commandes » et « Chat » en haut (au lieu du lien « Conversations » discret).</li>
+    <li><strong>Chat en deux panneaux</strong> : liste des fils à gauche, fil ouvert à droite (comme Gmail / WhatsApp Web). Sur mobile, un panneau à la fois.</li>
+    <li>Charte visuelle existante conservée (thème sombre admin) mais <strong>marges et espacements augmentés</strong>, hiérarchie clarifiée, moins de texte brut.</li>
+    <li>Aucune fonctionnalité métier des commandes n'est retirée : seulement réorganisation visuelle.</li>
+  </ul>
+
+  <h2>9. Découpage en phases</h2>
+  <p>Une étape à la fois, testée avant la suivante — comme pour le chat.</p>
+  <table>
+    <thead><tr><th>Phase</th><th>Livrable</th><th>Test</th></tr></thead>
+    <tbody>
+      <tr><td><span class="pill accent">Phase 1</span><br>Page admin Chat</td><td>Onglet Chat avec liste des fils + fil lisible, réponse texte/photo depuis la page, « Support is typing… ».</td><td>Ouvrir un fil, écrire, vérifier que le client reçoit et voit « typing ».</td></tr>
+      <tr><td><span class="pill accent">Phase 2</span><br>Suppression</td><td>Supprimer un message (admin ou client) → disparaît côté client en direct et à l'historique.</td><td>Envoyer un mauvais message, le supprimer, vérifier sa disparition (connecté + au retour).</td></tr>
+      <tr><td><span class="pill accent">Phase 3</span><br>Purge</td><td>Purger une conversation → client revient sur un chat vide ; fil retiré de la liste.</td><td>Purger, rouvrir le site, vérifier chat neuf.</td></tr>
+      <tr><td><span class="pill accent">Phase 4</span><br>Refonte admin</td><td>Onglets Commandes + Chat, design aéré, cohérence.</td><td>Parcours complet sur mobile + bureau, aucune régression commandes.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>10. Critères d'acceptation</h2>
+  <div class="card"><ul style="margin:0">
+    <li>L'admin ouvre l'onglet Chat, voit les conversations (les plus récentes d'abord), en ouvre une.</li>
+    <li>En écrivant, le client voit « Support is typing… » ; le message envoyé arrive en direct (ou en Web Push si hors-ligne).</li>
+    <li>Supprimer un message le retire de l'écran du client <strong>et</strong> de l'historique, qu'il soit de l'admin ou du client.</li>
+    <li>Purger vide tout : le client rouvre sur un chat neuf ; le fil disparaît de la liste.</li>
+    <li>Aucune régression sur la gestion des commandes existantes.</li>
+    <li>Admin <strong>lisible et aéré</strong> : parcours fluide sur mobile et bureau.</li>
+  </ul></div>
+
+  <h2>11. Hors périmètre (v1)</h2>
+  <ul>
+    <li>Marquage « ancienne conversation » pour l'admin (jugé optionnel — à confirmer).</li>
+    <li>Édition de message (seulement suppression).</li>
+    <li>Temps réel WebSocket pour l'admin (remplacé par l'interrogation légère).</li>
+    <li>Multi-comptes admin / rôles / journal d'audit.</li>
+    <li>Chiffrement de bout en bout : non requis pour cet usage.</li>
+  </ul>
+
+  <h2>12. Risques &amp; notes</h2>
+  <div class="card">
+    <ul style="margin:0">
+      <li><strong>Décalage d'affichage</strong> : l'interrogation ~3 s peut montrer un message avec un léger délai — acceptable pour un outil admin.</li>
+      <li><strong>Photo purgée</strong> : le blob KV reste jusqu'à expiration (7 j) même si la référence disparaît — rien de visible côté client.</li>
+      <li><strong>Session d'admin sur mobile</strong> : le panneau chat doit passer à un seul panneau — prévu en Phase 4.</li>
+      <li>Ordres et conversations sont des domaines séparés : la purge ne doit <strong>jamais</strong> toucher à l'ordre.</li>
+    </ul>
+  </div>
+</main>

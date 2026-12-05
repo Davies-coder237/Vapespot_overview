@@ -1,0 +1,9 @@
+{
+  "name": "vapespot-orders-do",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Worker dédié VapeSpot : Durable Objects (OrderCounter, ChatRoom) + Web Push au client",
+  "dependencies": {
+    "web-push": "^3.6.7"
+  }
+}

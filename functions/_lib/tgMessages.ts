@@ -107,35 +107,46 @@ export function tgPaymentInstructions(o: Order, pay: PaymentOptions): string {
 export function chatPaymentInstructions(o: Order, pay: PaymentOptions): string {
   const CDIV = "─────────────────────────────";
   const name = o.customerName ? " " + o.customerName.split(" ")[0] : "";
-  const items = o.items.map(
-    (it) => `${it.name} ×${it.quantity} — ${fmtAud(it.priceAud * it.quantity)}`
-  ).join("\n");
 
-  const lines: string[] = [];
-  lines.push(`💳 Pay for your order ${o.id}`);
-  lines.push(`Hi${name} — your order is reserved. Send ${fmtAud(o.totalAud)} with any of the options below — whichever suits you best.`);
-  lines.push(`- Status: payment pending`);
-  lines.push("");
-  lines.push(`📦 ORDER`);
-  lines.push(items);
-  lines.push(`TOTAL: ${fmtAud(o.totalAud)}`);
-  lines.push("");
-  lines.push(`⏰ YOUR ITEMS ARE RESERVED FOR 30 MINUTES`);
-  lines.push(`Stock is limited and these products are held for you for 30 minutes.`);
-  lines.push(`If payment doesn't arrive in this window, the items go back to stock and another customer who pays first can take them.`);
-  lines.push(`Need more time? Just reply to this message and we'll hold your order.`);
-  lines.push("");
-  lines.push(`✅ AFTER YOU PAY`);
-  lines.push(`Reply to this message with a screenshot of the payment and the name of the account it came from. We match it to your order and dispatch immediately.`);
+  // Chaque bloc est construit seul, puis on les relie tous par un séparateur.
+  const blocks: string[][] = [];
 
-  const payBlocks: string[] = [];
+  // 1. Intro
+  blocks.push([
+    `💳 Pay for your order ${o.id}`,
+    `Hi${name} — your order is reserved. Send ${fmtAud(o.totalAud)} with any of the options below — whichever suits you best.`,
+    `- Status: payment pending`,
+  ]);
+
+  // 2. Order
+  blocks.push([
+    `📦 ORDER`,
+    o.items.map((it) => `${it.name} ×${it.quantity} — ${fmtAud(it.priceAud * it.quantity)}`).join("\n"),
+    `TOTAL: ${fmtAud(o.totalAud)}`,
+  ]);
+
+  // 3. 30 min
+  blocks.push([
+    `⏰ YOUR ITEMS ARE RESERVED FOR 30 MINUTES`,
+    `Stock is limited and these products are held for you for 30 minutes.`,
+    `If payment doesn't arrive in this window, the items go back to stock and another customer who pays first can take them.`,
+    `Need more time? Just reply to this message and we'll hold your order.`,
+  ]);
+
+  // 4. After you pay
+  blocks.push([
+    `✅ AFTER YOU PAY`,
+    `Reply to this message with a screenshot of the payment and the name of the account it came from. We match it to your order and dispatch immediately.`,
+  ]);
+
+  // 5. Méthodes de paiement — CHAQUE méthode est un bloc séparé.
   if (pay.payid && (pay.payid.name || pay.payid.payid)) {
     const l: string[] = [`① PAYID`];
     if (pay.payid.name) l.push(`Name: ${pay.payid.name}`);
     if (pay.payid.payid) l.push(`PayID: ${pay.payid.payid}`);
     l.push(`Osko payments`);
     l.push(`Description: Osko · Reference: OSKO`);
-    payBlocks.push(l.join("\n"));
+    blocks.push(l);
   }
   if (pay.bank && (pay.bank.bsb || pay.bank.account || pay.bank.name)) {
     const l: string[] = [`② BANK TRANSFER`];
@@ -144,7 +155,7 @@ export function chatPaymentInstructions(o: Order, pay: PaymentOptions): string {
     if (pay.bank.name) l.push(`Account name: ${pay.bank.name}`);
     l.push(`Osko payments`);
     l.push(`Description: Osko · Reference: OSKO`);
-    payBlocks.push(l.join("\n"));
+    blocks.push(l);
   }
   if (pay.btc || pay.usdt) {
     const disc = Math.ceil(o.totalAud * 0.85);
@@ -160,15 +171,13 @@ export function chatPaymentInstructions(o: Order, pay: PaymentOptions): string {
       if (pay.usdt.network) l.push(`  Network: ${pay.usdt.network}`);
     }
     l.push(`⚠️ Crypto payments are handled in two separate networks. Send on the correct network only — funds sent on the wrong network can be lost.`);
-    payBlocks.push(l.join("\n"));
+    blocks.push(l);
   }
-  if (payBlocks.length) {
-    lines.push("");
-    lines.push(payBlocks.join(`\n${CDIV}\n`));
-  }
-  lines.push("");
-  lines.push(`Questions? Reply to this message — a real person at VapeSpot will get back to you.`);
-  return lines.join("\n");
+
+  // 6. Footer
+  blocks.push([`Questions? Reply to this message — a real person at VapeSpot will get back to you.`]);
+
+  return blocks.map((b) => b.join("\n")).join(`\n${CDIV}\n`);
 }
 
 /** ③ Félicitations + lien de suivi — jamais de $300. */

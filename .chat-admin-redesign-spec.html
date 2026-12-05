@@ -1,0 +1,180 @@
+<title>Refonte admin chat</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+  :root {
+    /* Layout: document lisible sur une colonne, sections étapes numérotées */
+    --bg: #f7f7f4;
+    --surface: #ffffff;
+    --surface-2: #f0f0eb;
+    --edge: #e3e3dc;
+    --fg: #1a1c18;
+    --mut: #6b6f66;
+    --accent: #7c3aed;
+    --accent-ink: #ffffff;
+    --accent-soft: #f0eafc;
+    --ok: #1f9d55;
+    --warn: #b45309;
+    --bad: #c0392b;
+    --code: #fbf7ff;
+    --display: "Space Grotesk", Inter, system-ui, sans-serif;
+    --body: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0e1320;
+      --surface: #171e30;
+      --surface-2: #1d2738;
+      --edge: #2a3550;
+      --fg: #e8ecf5;
+      --mut: #93a0bc;
+      --accent: #8b5cf6;
+      --accent-ink: #0b1020;
+      --accent-soft: #241c3d;
+      --ok: #33c47d;
+      --warn: #f2a33c;
+      --bad: #ff6b6b;
+      --code: #12192b;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0e1320; --surface: #171e30; --surface-2: #1d2738; --edge: #2a3550;
+    --fg: #e8ecf5; --mut: #93a0bc; --accent: #8b5cf6; --accent-ink: #0b1020;
+    --accent-soft: #241c3d; --ok: #33c47d; --warn: #f2a33c; --bad: #ff6b6b; --code: #12192b; color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font-family: var(--body); font-size: 15px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 7vh 6rem; line-height: 1.6; -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  .kicker { font-size: 12px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+  h1 {
+    font-family: var(--display); font-size: clamp(28px, 5vw, 40px); line-height: 1.1;
+    margin: 12px 0 8px; text-wrap: balance; font-weight: 700;
+  }
+  .lede { font-size: 17px; color: var(--mut); max-width: 58ch; margin: 0 0 12px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 22px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600;
+    background: var(--surface); border: 1px solid var(--edge); border-radius: 999px; padding: 5px 12px; color: var(--mut);
+  }
+  .chip b { color: var(--fg); font-weight: 700; }
+  .status { color: var(--fg); font-weight: 700; }
+  .status.wip { color: var(--warn); }
+  .status.done { color: var(--ok); }
+  .status.todo { color: var(--mut); }
+  .note {
+    background: var(--accent-soft); border: 1px solid var(--edge); border-radius: 12px;
+    padding: 12px 16px; margin: 0 0 26px; font-size: 13.5px; color: var(--fg); max-width: 60ch;
+  }
+  .note b { color: var(--accent); }
+  .step { margin: 0 0 26px; padding: 20px 22px; background: var(--surface); border: 1px solid var(--edge); border-radius: 14px; }
+  .step-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+  .step-n {
+    font-family: var(--display); font-size: 12px; font-weight: 700; letter-spacing: .12em;
+    text-transform: uppercase; color: var(--accent);
+  }
+  .step h2 { margin: 0; font-family: var(--display); font-size: 20px; line-height: 1.25; text-wrap: balance; }
+  .step .club { margin: 6px 0 2px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--mut); }
+  .step p { margin: 6px 0; font-size: 14.5px; }
+  .step ul { margin: 6px 0 4px; padding-left: 20px; }
+  .step li { margin: 5px 0; font-size: 14.5px; }
+  .step .why { color: var(--bad); }
+  .step .fix { color: var(--fg); }
+  .step .test { color: var(--ok); }
+  .step code { background: var(--code); border: 1px solid var(--edge); border-radius: 6px; padding: 1px 6px; font-size: 13px; }
+  .sc { font-size: 12.5px; color: var(--mut); }
+  .divider { height: 1px; background: var(--edge); margin: 20px 0; }
+  .foot { color: var(--mut); font-size: 13px; margin-top: 6px; }
+</style>
+
+<div class="wrap">
+  <div class="kicker">Cahier des charges · VapeSpot</div>
+  <h1>Refonte admin</h1>
+  <p class="lede">Corriger l'admin pour qu'il ressemble vraiment à WhatsApp&nbsp;/&nbsp;Telegram. On avance une étape à la fois&nbsp;: chacune est testée par toi avant de passer à la suivante.</p>
+  <div class="meta">
+    <span class="chip">Admin <b>Commandes + Chat</b></span>
+    <span class="chip">Fichier <b>functions/op-kx9vq7wd</b></span>
+    <span class="chip">État <b class="status wip">en attente de ton aval</b></span>
+  </div>
+
+  <div class="note"><b>Règle de travail.</b> Tu valides l'étape 1, je la code et te préviens&nbsp;; tu la testes, puis on enchaîne l'étape 2, etc. Je ne commence rien tant que l'étape précédente n'est pas validée. Les 6 points reprochés ci-dessous viennent de tes remarques&nbsp;: chacun est une étape.</p></div>
+</div><!-- wrap -->
+
+<div class="divider" style="max-width:720px;margin-left:auto;margin-right:auto"></div>
+
+<div class="wrap">
+
+  <div class="step">
+    <div class="step-head"><span class="step-n">Étape 1</span><span class="sc">Sidebar · mobile &amp; desktop</span></div>
+    <h2>La sidebar s'ouvre et les filtres y restent</h2>
+    <p class="club why">Ce qui ne va pas</p>
+    <ul>
+      <li>Le burger ☰ qui doit ouvrir la sidebar ne fait <b>rien</b> (le code cherche un <code>id="sidebar"</code> qui n'a jamais été posé sur le <code>&lt;aside&gt;</code>).</li>
+      <li>Les pastilles de statut sont <b>en double</b>&nbsp;: présentes dans la sidebar <i>et</i> en une rangée de filtres en haut de la liste des commandes. C'est «&nbsp;tout en haut des commandes&nbsp;» que tu vois — ça n'a pas à être là.</li>
+    </ul>
+    <p class="club fix">Ce qu'on fait</p>
+    <ul>
+      <li>Poser <code>id="sidebar"</code> sur le panneau pour que le burger l'ouvre (mobile) et la referme (clic sur l'ombre derrière ou sur un lien).</li>
+      <li><b>Supprimer</b> la rangée de filtres dupliquée&nbsp;: le choix de statut se fait <b>uniquement</b> dans la sidebar (Commandes / Chat / PAR STATUT).</li>
+      <li>Un vrai <b>header</b> en haut (titre clair + sous-titre), pas juste un texte discret.</li>
+    </ul>
+    <p class="club test">Test E2E par toi</p>
+    <p>Sur mobile&nbsp;: le ☰ ouvre la sidebar, elle se referme bien. Sur la page Commandes&nbsp;: plus de rangée de pastilles en haut, seules les non-payées apparaissent, et tu choisis le statut dans la sidebar.</p>
+  </div>
+
+  <div class="step">
+    <div class="step-head"><span class="step-n">Étape 2</span><span class="sc">Marque</span></div>
+    <h2>Le vrai logo Telegram, pas un avion</h2>
+    <p class="club why">Ce qui ne va pas</p>
+    <p>Le bouton de la barre basse a une icône d'<b>avion en papier</b> (emoji ✈️) au lieu du logo Telegram officiel&nbsp;: «&nbsp;le logo telegram c'est un avion au lieu du vrai logo telegram&nbsp;».</p>
+    <p class="club fix">Ce qu'on fait</p>
+    <ul>
+      <li>Remplacer l'emoji par le <b>logo Telegram en SVG</b> (l'avion bleue officielle), dans la barre basse.</li>
+      <li>Vérifier que l'autre bouton mentionnant Telegram (celui du pied du chat) utilise aussi le vrai logo.</li>
+    </ul>
+    <p class="club test">Test E2E par toi</p>
+    <p>Le bouton de la barre basse et le lien du chat montrent le logo Telegram officiel, pas un emoji générique.</p>
+  </div>
+
+  <div class="step">
+    <div class="step-head"><span class="step-n">Étape 3</span><span class="sc">Chat · le gros morceau</span></div>
+    <h2>Liste façon WhatsApp, bulles qui flottent</h2>
+    <p class="club why">Ce qui ne va pas</p>
+    <ul>
+      <li>Les messages sont <b>coincés dans un bloc</b>&nbsp;: une carte bordée qui les enserre (fond clair + cadre), au lieu de bulles flottant sur toute la hauteur comme WhatsApp.</li>
+      <li>Le volet non sélectionné affiche un grand encart vide «&nbsp;Select a conversation to reply.&nbsp;» qui <b>écrase la liste</b> et prend toute la place&nbsp;: «&nbsp;le bloc en bas qui dit select your chat to reply n'a pas lieu d'être, supprime ça&nbsp;».</li>
+      <li>Globalement le chat «&nbsp;ne ressemble pas encore à Telegram&nbsp;».</li>
+    </ul>
+    <p class="club fix">Ce qu'on fait</p>
+    <ul>
+      <li><b>Supprimer</b> l'encart «&nbsp;Select a conversation to reply.&nbsp;»&nbsp;: la liste des conversations devient l'écran principal (comme WhatsApp), sans volet vide à côté.</li>
+      <li>Refondre le fil&nbsp;: les bulles s'affichent sur <b>tout le fond</b> (client à gauche sur fond clair, admin à droite sur fond violet), sans carte qui les limite — bulles arrondies, heures et coches incluses.</li>
+      <li>Conserver tout ce qui marche déjà&nbsp;: répondre texte/photo, «&nbsp;deleting…&nbsp;», purge, non-lus.</li>
+    </ul>
+    <p class="club test">Test E2E par toi</p>
+    <p>La liste des conversations occupe tout l'écran. Ouvrir un fil&nbsp;: les bulles flottent sur le fond, sans cadre ni encart vide ; l'envoi/réponse fonctionne.</p>
+  </div>
+
+  <div class="step">
+    <div class="step-head"><span class="step-n">Étape 4</span><span class="sc">Finitions</span></div>
+    <h2>Header présent + cohérence</h2>
+    <p class="club why">Ce qui ne va pas</p>
+    <p>«&nbsp;Le header est inexistant&nbsp;»&nbsp;: pas de bandeau d'app en haut qui donne le contexte (page courante, compteurs).</p>
+    <p class="club fix">Ce qu'on fait</p>
+    <ul>
+      <li>Une barre d'application en haut, constante sur les deux pages&nbsp;: logo/puce, titre (Commandes ou Chat), et un sous-titre à jour.</li>
+      <li>Harmoniser les couleurs, marges et arrondis entre la sidebar, le header et la barre basse.</li>
+    </ul>
+    <p class="club test">Test E2E par toi</p>
+    <p>Le header est visible et stable en haut des pages Commandes et Chat, sur mobile comme sur desktop.</p>
+  </div>
+
+  <div class="divider"></div>
+
+  <p class="foot">Cahier des charges <b>Refonte admin</b> — VapeSpot. Chaque étape est une unité autonome, codée puis testée par toi avant d'enchaîner. Les étapes 1→2→3→4 se suivent dans l'ordre. Format à part de l'admin&nbsp;: document de travail, pas mis en production.</p>
+</div>
