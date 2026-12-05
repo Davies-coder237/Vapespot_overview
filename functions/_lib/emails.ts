@@ -212,7 +212,7 @@ function plainPayment(o: Order, pay: PaymentOptions): string {
   L.push("Need more time? Just reply to this message and we'll hold your order.");
   L.push("");
   L.push("✅ AFTER YOU PAY");
-  L.push("Reply to this message with a screenshot of the payment and the name of the account it came from. We match it to your order and dispatch immediately.");
+  L.push("Reply to this message (or message @vapespot_store on Telegram: https://t.me/vapespot_store) with a screenshot of the payment and the name of the account it came from. We match it to your order and dispatch immediately.");
   L.push("");
   if (pay.payid && (pay.payid.name || pay.payid.payid)) {
     L.push("① PayID");
@@ -250,7 +250,7 @@ function plainPayment(o: Order, pay: PaymentOptions): string {
     L.push("⚠️ Crypto payments are handled in two separate networks. Send on the correct network only — funds sent on the wrong network can be lost.");
     L.push("");
   }
-  L.push("Questions? Reply to this message — a real person at VapeSpot will get back to you.");
+  L.push("Questions? Reply to this message — a real person at VapeSpot will get back to you, or message @vapespot_store: https://t.me/vapespot_store");
   return L.join("\n");
 }
 

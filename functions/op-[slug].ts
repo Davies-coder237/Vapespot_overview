@@ -881,7 +881,7 @@ function adminPage(orders: Order[], csrf: string, status: string, page: number, 
         `const body={action:'cancel-order',orderId:orderId(btn),_csrf:readCsrf(btn)};` +
         `const old=btn.textContent;btn.textContent='Cancelling…';btn.disabled=true;` +
         `try{const r=await fetch(location.pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const j=await r.json();` +
-        `if(j.ok){bell(true,'✓ Done');const cid=j.clientId||'';if(cid&&j.prefillText){try{sessionStorage.setItem('__prefill',JSON.stringify({cid:cid,text:j.prefillText}))}catch(e){}}if(cid){setTimeout(()=>{location.href=location.pathname+'?view=chat'},600)}else{setTimeout(()=>location.reload(),1400)}}` +
+        `if(j.ok){bell(true,'✓ Done');setTimeout(()=>location.reload(),1400)}` +
         `else{bell(false,(j&&j.error)||'Request failed');btn.textContent=old;btn.disabled=false}}` +
         `catch(e){bell(false,'Network error — request failed');btn.textContent=old;btn.disabled=false}}` +
         `async function reopenOrder(btn){` +
@@ -1279,23 +1279,8 @@ export async function onRequestPost(context: any): Promise<Response> {
     order.status = "cancelled";
     order.updatedAt = nowIso;
     order.notes = `${order.notes ? order.notes + "\n" : ""}[${fmtDate(nowIso)}] CANCELLED by admin — message ⑥ sent to shop Telegram`;
-    // 05/12 écriture par le worker (budget dispo) — voir storeOrderViaWorker.
-    const storeErr = await storeOrderViaWorker(env, order);
-    if (storeErr) {
-      return json({ ok: false, error: `store_failed: ${storeErr}` }, 500);
-    }
-    // Message d'annulation ⑥ (version plain) prérempli + clientId renvoyés pour
-    // que le JS admin ouvre le chat du client avec le message prêt à envoyer.
-    const prefillText =
-      `Your order ${order.id} has been cancelled.\n\n` +
-      `No payment is due. If you already sent one, we'll return it to the amount you paid from.\n\n` +
-      `If anything looks wrong, just reply here and we'll sort it out.`;
-    return json({
-      ok: true,
-      msg: `Message ⑥ (cancellation) sent to the shop Telegram (${order.id}) — order CANCELLED. Forward it to the customer.`,
-      prefillText,
-      clientId: order.clientId || "",
-    });
+    await putOrder(env, order);
+    return json({ ok: true, msg: `Message ⑥ (cancellation) sent to the shop Telegram (${order.id}) — order CANCELLED. Forward it to the customer.` });
   }
 
   // ── Étape 4g : réouverture (cancelled → pending_payment) — anti-fausse-manipulation, sans message ──
