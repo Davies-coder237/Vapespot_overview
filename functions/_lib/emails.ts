@@ -79,6 +79,46 @@ const card = (title: string, lines: string[], tone?: "warn" | "ok", foot?: strin
   `</div>`;
 
 /**
+ * Bloc épuré SPÉCIFIQUE au message ② (choix utilisatrice 05/12 : « lignes
+ * horizontales, fonds retirés »). Fond blanc, séparateur horizontal fin au-dessus
+ * (ligne de rupture entre blocs), fine barre d'accent (2px) à gauche portant la
+ * couleur du bloc (ambre/vert pour ⏰/✅, gris pour les moyens de paiement).
+ * N'utilise PAS le fond coloré de `card` (réservé aux autres emails ③④⑤).
+ */
+const cardPlain = (title: string, lines: string[], accent: string, foot?: string) =>
+  `<div style="border-top:1px solid #eef1f5;margin:14px 0 0;padding:16px 0 0">` +
+  `<div style="border-left:2px solid ${accent};padding:2px 0 2px 14px">` +
+  `<p style="color:#222;font-weight:800;font-size:14px;margin:0 0 6px">${title}</p>` +
+  lines.map((l) => `<p style="color:#555;font-size:13px;margin:2px 0">${l}</p>`).join("") +
+  (foot ?? "") +
+  `</div></div>`;
+
+/**
+ * Sections de paiement DU MESSAGE ② — variante épurée de `paymentSections`
+ * (qui reste pour l'email ④). PayID + Bank en blocs blancs à barre grise,
+ * Crypto en bloc sombre "save 15%" (conservé tel quel).
+ */
+function paymentSectionsPlain(o: Order, pay: PaymentOptions, amountAud: number): string[] {
+  const sections: string[] = [];
+  if (pay.payid) {
+    const lines: string[] = [];
+    if (pay.payid.name) lines.push(`<b>Name:</b> ${escapeHtml(pay.payid.name)}`);
+    if (pay.payid.payid) lines.push(`<b>PayID:</b> ${escapeHtml(pay.payid.payid)}`);
+    if (lines.length) sections.push(cardPlain("① PayID", lines, "#8893a8", oskoNote()));
+  }
+  if (pay.bank) {
+    const lines: string[] = [];
+    if (pay.bank.bsb) lines.push(`<b>BSB:</b> ${escapeHtml(pay.bank.bsb)}`);
+    if (pay.bank.account) lines.push(`<b>Account:</b> ${escapeHtml(pay.bank.account)}`);
+    if (pay.bank.name) lines.push(`<b>Account name:</b> ${escapeHtml(pay.bank.name)}`);
+    if (lines.length) sections.push(cardPlain("② Bank Transfer", lines, "#8893a8", oskoNote()));
+  }
+  const cryptoHtml = cryptoBlock(amountAud, pay.btc, pay.usdt);
+  if (cryptoHtml) sections.push(cryptoHtml);
+  return sections;
+}
+
+/**
  * Note "Osko payments" affichée en bas des blocs ① PayID et ② Bank Transfer —
  * lignes fixes validées (Description: Osko · Reference: OSKO) : le client doit
  * indiquer cette référence pour que l'administration puisse rattacher son virement.
@@ -212,7 +252,7 @@ function plainPayment(o: Order, pay: PaymentOptions): string {
   L.push("Need more time? Just reply to this message and we'll hold your order.");
   L.push("");
   L.push("✅ AFTER YOU PAY");
-  L.push("Reply to this message (or message @vapespot_store on Telegram: https://t.me/vapespot_store) with a screenshot of the payment and the name of the account it came from. We match it to your order and dispatch immediately.");
+  L.push("Reply to this message with a screenshot of the payment and the name of the account it came from. We match it to your order and dispatch immediately.");
   L.push("");
   if (pay.payid && (pay.payid.name || pay.payid.payid)) {
     L.push("① PayID");
@@ -250,7 +290,7 @@ function plainPayment(o: Order, pay: PaymentOptions): string {
     L.push("⚠️ Crypto payments are handled in two separate networks. Send on the correct network only — funds sent on the wrong network can be lost.");
     L.push("");
   }
-  L.push("Questions? Reply to this message — a real person at VapeSpot will get back to you, or message @vapespot_store: https://t.me/vapespot_store");
+  L.push("Questions? Reply to this message — a real person at VapeSpot will get back to you.");
   return L.join("\n");
 }
 
@@ -258,7 +298,7 @@ export function emailPaymentInstructions(
   o: Order,
   pay: PaymentOptions
 ): { subject: string; html: string; text: string } {
-  const sections = paymentSections(o, pay, o.totalAud);
+  const sections = paymentSectionsPlain(o, pay, o.totalAud);
 
   const body =
     `<p style="color:#222;font-size:16px;font-weight:700;margin:0 0 4px">Pay for your order ${o.id}</p>` +
@@ -266,17 +306,17 @@ export function emailPaymentInstructions(
     `<p style="color:#666;font-size:13px;margin:0 0 10px">Status: <b>payment pending</b></p>` +
     orderRecapTable(o) +
     // ⚠️ Notes CRITIQUES placées JUSTE AVANT les méthodes : le client doit les voir.
-    card("⏰ Your items are reserved for 30 minutes", [
+    cardPlain("⏰ Your items are reserved for 30 minutes", [
       "Stock is limited and these products are held for you for 30 minutes.",
       "If payment doesn't arrive in this window, the items go back to stock and another customer who pays first can take them.",
-      "Need more time? Just reply to this email and we'll hold your order.",
-    ], "warn") +
-    card("✅ After you pay", [
-      `Reply to this email (or message ${tg("t.me/vapespot_store")}) with a <b>screenshot of the payment</b> and the <b>name of the account it came from</b>.`,
+      "Need more time? Just reply to this message and we'll hold your order.",
+    ], "#e8a13c") +
+    cardPlain("✅ After you pay", [
+      `Reply to this message with a <b>screenshot of the payment</b> and the <b>name of the account it came from</b>.`,
       "We match it to your order and dispatch immediately.",
-    ], "ok") +
+    ], "#3a7d44") +
     sections.join("") +
-    `<p style="color:#666;font-size:14px;margin:10px 0 0">Questions? Reply to this email — a real person at VapeSpot will get back to you, or message ${tg("t.me/vapespot_store")}.</p>`;
+    `<p style="color:#666;font-size:14px;margin:10px 0 0">Questions? Reply to this message — a real person at VapeSpot will get back to you.</p>`;
   return {
     subject: PAY_PENDING_SUBJECT,
     html: shell(o, body),
