@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MessageCircle, Send, X, Paperclip, Check, CheckCheck } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
-import { TELEGRAM_HANDLE } from "@/lib/telegram";
 import {
   CHAT_ORDER_EVENT,
   CHAT_OPEN_EVENT,
@@ -783,17 +782,6 @@ export function ChatWidget() {
                 <Send className="h-5 w-5" />
               </button>
             </div>
-          </div>
-
-          <div className="border-t border-[#E8E8E8] bg-white px-3 py-2 text-center">
-            <a
-              href={`https://t.me/${TELEGRAM_HANDLE}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-[11.5px] text-[#7C3AED] hover:underline"
-            >
-              Prefer Telegram? Continue on Telegram →
-            </a>
           </div>
         </div>
       )}
