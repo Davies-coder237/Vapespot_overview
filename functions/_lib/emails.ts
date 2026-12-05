@@ -18,7 +18,11 @@ import { INSURANCE_AUD } from "./types";
 export const TRACK_URL = "https://vapespot.store/track";
 export const SHOP_TG = "@vapespot_store";
 
-/** Bloc récapitulatif des produits + totaux (base commune aux 5 emails). */
+/**
+ * Bloc récapitulatif des produits + totaux (base commune aux 5 emails).
+ * Sans titre : le titre emoji « 📦 ORDER » est ajouté par le message ② via
+ * `recapBlockPlain` (les autres emails gardent la table nue).
+ */
 function orderRecapTable(o: Order): string {
   const rows = o.items
     .map(
@@ -86,8 +90,8 @@ const card = (title: string, lines: string[], tone?: "warn" | "ok", foot?: strin
  * N'utilise PAS le fond coloré de `card` (réservé aux autres emails ③④⑤).
  */
 const cardPlain = (title: string, lines: string[], accent: string, foot?: string) =>
-  `<div style="border-top:1px solid #eef1f5;margin:14px 0 0;padding:16px 0 0">` +
-  `<div style="border-left:2px solid ${accent};padding:2px 0 2px 14px">` +
+  `<div style="border-top:2px solid #dfe4ee;margin:20px 0 0;padding:18px 0 0">` +
+  `<div style="border-left:3px solid ${accent};padding:2px 0 2px 14px">` +
   `<p style="color:#222;font-weight:800;font-size:14px;margin:0 0 6px">${title}</p>` +
   lines.map((l) => `<p style="color:#555;font-size:13px;margin:2px 0">${l}</p>`).join("") +
   (foot ?? "") +
@@ -232,6 +236,20 @@ function paymentSections(o: Order, pay: PaymentOptions, amountAud: number): stri
 }
 
 /**
+ * Bloc récap DÉDIÉ au message ② : titre emoji « 📦 ORDER » au-dessus de la table,
+ * lignes horizontales visibles au-dessus (séparateur) et sous (fin de la table).
+ * La table `orderRecapTable` elle-même reste partagée et nue pour ③④⑤.
+ */
+function recapBlockPlain(o: Order): string {
+  return (
+    `<div style="border-top:2px solid #dfe4ee;margin:20px 0 0;padding:18px 0 0">` +
+    `<p style="color:#222;font-weight:800;font-size:15px;margin:0 0 10px">📦 <span style="letter-spacing:.5px">ORDER</span></p>` +
+    orderRecapTable(o) +
+    `</div>`
+  );
+}
+
+/**
  * Version TEXTE BRUT de l'email ② — certains clients mail n'affichent que le
  * texte (Brevo génère parfois une partie texte vide depuis le HTML table).
  * Lignes identiques au HTML : ordre, ⏰ 30 min, ✅ capture, méthodes, note Osko.
@@ -244,6 +262,7 @@ function plainPayment(o: Order, pay: PaymentOptions): string {
   L.push("Status: payment pending");
   L.push("");
   o.items.forEach((it) => L.push(`${it.name} ×${it.quantity} — A$${(it.priceAud * it.quantity).toFixed(2)}`));
+  L.push(`📦 ORDER`);
   L.push(`TOTAL: ${fmtAud(o.totalAud)}`);
   L.push("");
   L.push("⏰ YOUR ITEMS ARE RESERVED FOR 30 MINUTES");
@@ -304,7 +323,7 @@ export function emailPaymentInstructions(
     `<p style="color:#222;font-size:16px;font-weight:700;margin:0 0 4px">Pay for your order ${o.id}</p>` +
     `<p style="color:#666;font-size:14px;margin:0 0 6px">Hi${o.customerName ? " " + escapeHtml(o.customerName.split(" ")[0]) : ""} — your order is reserved. Send <b>${fmtAud(o.totalAud)}</b> with any of the options below — whichever suits you best.</p>` +
     `<p style="color:#666;font-size:13px;margin:0 0 10px">Status: <b>payment pending</b></p>` +
-    orderRecapTable(o) +
+    recapBlockPlain(o) +
     // ⚠️ Notes CRITIQUES placées JUSTE AVANT les méthodes : le client doit les voir.
     cardPlain("⏰ Your items are reserved for 30 minutes", [
       "Stock is limited and these products are held for you for 30 minutes.",
