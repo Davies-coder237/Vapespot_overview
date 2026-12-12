@@ -22,7 +22,7 @@ import {
 } from "./_lib/auth";
 import { getOrder, listOrders, putOrder, isExpiredOrder, deleteOrder } from "./_lib/orders";
 import { emailPaymentInstructions, emailCongrats, emailDeparture, emailDelivered, emailCancelled, type PaymentOptions, type PayIdOptions, type BankOptions, type CryptoOptions } from "./_lib/emails";
-import { tgPaymentInstructions, chatPaymentInstructions, tgCongrats, tgDeparture, tgDelivered, tgCancelled, chatCancelled } from "./_lib/tgMessages";
+import { tgPaymentInstructions, chatPaymentInstructions, chatPaymentInstructionsSelective, tgCongrats, tgDeparture, tgDelivered, tgCancelled, chatCancelled, METHOD_LABELS } from "./_lib/tgMessages";
 import { sendTelegram, replyButtonMarkup } from "./_lib/telegram";
 import type { Order } from "./_lib/types";
 import { PAYMENT_WINDOW_MIN } from "./_lib/types";
@@ -405,6 +405,11 @@ function orderCard(o: Order, csrf: string): string {
     `<div><b style="font-size:16px">${escapeHtml(o.id)}</b> · ${fmtAud(o.totalAud)} ${statusPill}</div>` +
     `<div class="mut">${escapeHtml(o.email)}<br>${escapeHtml(o.warehouseCity || "")} hub · ${timeAgo(o.createdAt)}</div>` +
     `</div>` +
+    (o.surveyMethod
+      ? `<div class="row" style="margin-top:8px;background:#EAF6EE;border:1px solid #BFE6CC;border-radius:10px;padding:8px 12px">` +
+        `<b style="font-size:13px">🎯 Client chose: ${METHOD_LABELS[o.surveyMethod] ?? escapeHtml(o.surveyMethod)}</b>` +
+        `<span class="mut"> — sending ② will only show this method (sur-mesure) if you fill it.</span></div>`
+      : "") +
     (o.clientId
       ? `<div class="row" style="margin-top:10px"><button class="btn ghost" type="button" onclick="viewChat(this)">💬 View chat</button>` +
         `<span class="mut">${escapeHtml(o.visitorLabel ? "Visitor " + o.visitorLabel : "Chat")} · conversation history</span></div>`
@@ -1351,7 +1356,19 @@ export async function onRequestPost(context: any): Promise<Response> {
     const btc = toCrypto(body.btc), usdt = toCrypto(body.usdt);
     if (btc) payOptions.btc = btc;
     if (usdt) payOptions.usdt = usdt;
-    if (!payOptions.payid && !payOptions.bank && !payOptions.btc && !payOptions.usdt) {
+    // ── ② SUR-MESURE (parcours post-commande) : si le client a choisi UNE méthode
+    // et que l'admin l'a remplie → on n'envoie QUE celle-là (sans « choisissez »).
+    // Sinon → toutes les méthodes (repli / option B). `gift` n'a pas de coordonnées :
+    // si le client a choisi la carte cadeau, aucun compte n'est requis à l'envoi.
+    const clientChoice = String(order.surveyMethod ?? "").trim();
+    const chosenFilled =
+      (clientChoice === "payid" && !!payOptions.payid) ||
+      (clientChoice === "bank" && !!payOptions.bank) ||
+      (clientChoice === "crypto" && !!(payOptions.btc || payOptions.usdt)) ||
+      clientChoice === "gift";
+    const onlyKey: string | undefined = chosenFilled ? clientChoice : undefined;
+
+    if (!onlyKey && !payOptions.payid && !payOptions.bank && !payOptions.btc && !payOptions.usdt) {
       return json({ ok: false, error: "Fill at least one payment method (PayID, bank, BTC or USDT)." }, 400);
     }
 
@@ -1362,14 +1379,25 @@ export async function onRequestPost(context: any): Promise<Response> {
     }
 
     if (action === "send-payment") {
-      // Brevo suspendu (22/11) : message ② au DESIGN du preview (version RICHE
-      // HTML Telegram) part sur le bot INTERNE du shop → l'admin le transmet.
-      const sent = await sendTelegram(env, tgPaymentInstructions(order, payOptions), "HTML", replyButtonMarkup(order?.clientId));
+      // Libellé humain des moyens envoyés (journal admin / note de commande).
+      const given = onlyKey
+        ? (METHOD_LABELS[onlyKey] ?? onlyKey)
+        : [payOptions.payid && "PayID", payOptions.bank && "Bank", payOptions.btc && "BTC", payOptions.usdt && "USDT"]
+            .filter(Boolean)
+            .join(" + ");
+
+      // ② au DESIGN du preview (version RICHE HTML Telegram) part sur le bot
+      // INTERNE du shop → l'admin le transmet. En sur-mesure (onlyKey) on envoie
+      // le texte PROPRE (plain) — la chronologie complète est conservée, seule la
+      // liste de méthodes est réduite à UNE (règle validée : « choisissez » absent).
+      const prior = onlyKey
+        ? chatPaymentInstructionsSelective(order, payOptions, onlyKey)
+        : tgPaymentInstructions(order, payOptions);
+      const sent = await sendTelegram(env, prior, onlyKey ? undefined : "HTML", replyButtonMarkup(order?.clientId));
       if (!sent.ok) {
         return json({ ok: false, error: `Message ② failed (${sent.status}) — check the shop Telegram bot` }, 502);
       }
       const nowIso = new Date().toISOString();
-      const given = [payOptions.payid && "PayID", payOptions.bank && "Bank", payOptions.btc && "BTC", payOptions.usdt && "USDT"].filter(Boolean).join(" + ");
       order.paymentMethod = given.toLowerCase();
       // ⚠️ La fenêtre de paiement 30 min ne démarre QUE maintenant : le client a
       // reçu ses instructions, la réservation court pendant 30 min à partir de là.
@@ -1387,10 +1415,11 @@ export async function onRequestPost(context: any): Promise<Response> {
       // le chat) renvoyés pour que le JS admin ouvre le chat du client avec le
       // message déjà pré-rempli, prêt à envoyer — SANS balises <b>/<i>/<code>
       // car le widget chat client rend m.text en texte React (pas d'innerHTML).
+      // En sur-mesure, le prérempli = MÊME texte sélectif que le bot (cohérence).
       return json({
         ok: true,
         msg: `Message ② (payment instructions) sent to the shop Telegram (${order.id}) — ${given}. Forward it to the customer.`,
-        prefillText: chatPaymentInstructions(order, payOptions),
+        prefillText: onlyKey ? prior : chatPaymentInstructions(order, payOptions),
         clientId: order.clientId || "",
       });
     }

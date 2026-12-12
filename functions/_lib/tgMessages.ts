@@ -268,3 +268,208 @@ export function tgCancelled(o: Order): string {
     `\nIf anything looks wrong, reply to this message — a real person will sort it out.`
   );
 }
+
+// ────────────────────────────────────────────────────────────────────────────
+// PARCOURS POST-COMMANDE GUIDÉ (A→G) — textes du quiz + 2 notifications TG.
+// (Cahier des charges `cahier-des-charges-parcours-post-commande`.)
+// Règles clés : rappel doux 30s, il avance toujours ; 2 notifs TG seulement
+// (① choix de méthode IMMÉDIAT, ② récap final) ; ② sur-mesure = chronologie
+// COMPLÈTE, seule la phrase « choisissez » disparaît si une méthode est choisie ;
+// « Hi — » sans prénom ; 🎁 carte cadeau = 4e méthode (le client envoie son code).
+// ────────────────────────────────────────────────────────────────────────────
+
+// Les 4 méthodes proposées au Step B (clé DO interne → libellé affiché/client).
+// `gift` n'a pas de coordonnées: on ne remplit rien, le client envoie son code.
+export const METHOD_LABELS: Record<string, string> = {
+  payid: "💠 PayID",
+  bank: "🏦 Bank transfer",
+  crypto: "🪙 Crypto −15%",
+  gift: "🎁 Gift card",
+};
+
+/** Step A — rassurance auto (affichée sans action client, dès l'épinglage de la commande). */
+export function chatSurveyStepA(o: Order): string {
+  const CDIV = "─────────────────────────────";
+  return (
+    `✅ Order placed — ${o.id}\n${CDIV}\n` +
+    `Hi — your order is confirmed.\n` +
+    `We're preparing your payment link — just a moment ⏳\n\n` +
+    `Quick checks so we dispatch perfectly 👇`
+  );
+}
+
+/** Step B — question méthode (le widget affiche les 4 chips METHOD_LABELS). */
+export const chatSurveyStepB =
+  `STEP B — How would you like to pay?\nSelect one below 👇`;
+
+/** Step C — vérification de la commande (2 chips : Yes / change → retour panier). */
+export function chatSurveyStepC(o: Order): string {
+  const CDIV = "─────────────────────────────";
+  const items = o.items
+    .map((it) => `• ${it.name} ×${it.quantity} — ${fmtAud(it.priceAud * it.quantity)}`)
+    .join("\n");
+  return `STEP C — Your order:\n${CDIV}\n${items}\n\n<b style="font-size:12.5px">TOTAL: ${fmtAud(o.totalAud)}</b>\n\nDoes this look right?`;
+}
+
+/** Step D — vérification d'adresse (2 chips : Yes / change → mini-formulaire 3 champs). */
+export function chatSurveyStepD(o: Order): string {
+  return `STEP D — Deliver to: ${o.deliveryAddress}\nIs this correct?`;
+}
+
+/** Step E — téléphone (laissé vide par défaut ; 2 chips : add number / skip). */
+export const chatSurveyStepE =
+  `STEP E — A phone number, in case the courier needs you?\nYou can add it or skip 👇`;
+
+/** Step F — récapitulatif auto + « le lien suit immédiatement ». Plain pour le chat. */
+export function chatSurveyRecap(args: {
+  id: string;
+  totalEvt: string;
+  choice: string; // libellé courte de la méthode, ou "" si not chosen
+  address: string;
+  phone: string; // "skipped" si aucun
+}): string {
+  const CDIV = "─────────────────────────────";
+  return (
+    `📋 Summary — ${args.id}\n${CDIV}\n` +
+    `💳 Payment: ${args.choice || "not chosen"}\n` +
+    `✓ Order: ${args.totalEvt} — all good\n` +
+    `📍 Address: ${args.address}\n` +
+    `📱 Phone: ${args.phone === "skipped" || !args.phone ? "skipped" : args.phone}\n` +
+    `${CDIV}\n` +
+    `Your payment link is coming right below 👇`
+  );
+}
+
+/** Telegram NOTIF ① — choix de méthode, envoyée IMMÉDIATEMENT dès Step B cliqué. */
+export function tgSurveyMethodChosen(args: { id: string; methodTag: string }): string {
+  return `<b>💳 Payment method chosen — ${args.id}</b>\n${args.methodTag}`;
+}
+
+/** Telegram NOTIF ② — récap final, UN SEUL message propre. */
+export function tgSurveyRecap(args: {
+  id: string;
+  choice: string; // libellé courte méthode, "" si not chosen
+  totalEvt: string;
+  address: string;
+  phone: string;
+}): string {
+  const CDIV = "─────────────────────────────";
+  return (
+    `<b>📥 New recap — ${args.id}</b>\n${CDIV}\n` +
+    `💳 Payment method:  ${args.choice || "not chosen"}\n` +
+    `✓ Order:  ${args.totalEvt} — all good\n` +
+    `📍 Address:  ${args.address}\n` +
+    `📱 Phone:  ${args.phone === "skipped" || !args.phone ? "skipped" : args.phone}`
+  );
+}
+
+// Bloc plain d'UNE méthode remplie (réutilisé par ② sur-mesure ET toutes-méthodes).
+// `gift` n'a pas de coordonnées à afficher : le client envoie simplement son code.
+function chatPayBlockOne(pay: PaymentOptions, totalAud: number, key: string): string[] {
+  const disc = Math.ceil(totalAud * 0.85);
+  if (key === "gift") {
+    return [`🎁 GIFT CARD`, `Reply with your gift card code to apply it to your order.`];
+  }
+  if (key === "payid" && pay.payid && (pay.payid.name || pay.payid.payid)) {
+    const l = [`① PAYID`];
+    if (pay.payid.name) l.push(`Name: ${pay.payid.name}`);
+    if (pay.payid.payid) l.push(`PayID: ${pay.payid.payid}`);
+    l.push(`Osko payments`, `Description: Osko · Reference: OSKO`);
+    return l;
+  }
+  if (key === "bank" && pay.bank && (pay.bank.bsb || pay.bank.account || pay.bank.name)) {
+    const l = [`② BANK TRANSFER`];
+    if (pay.bank.bsb) l.push(`BSB: ${pay.bank.bsb}`);
+    if (pay.bank.account) l.push(`Account: ${pay.bank.account}`);
+    if (pay.bank.name) l.push(`Account name: ${pay.bank.name}`);
+    l.push(`Osko payments`, `Description: Osko · Reference: OSKO`);
+    return l;
+  }
+  if (key === "crypto" && (pay.btc || pay.usdt)) {
+    const l = [`③ CRYPTO — SAVE 15% 🪙`, `Pay ${fmtAud(disc)} instead of ${fmtAud(totalAud)} — you save ${fmtAud(totalAud - disc)}.`];
+    if (pay.btc && (pay.btc.address || pay.btc.network)) {
+      l.push(`Bitcoin (BTC)`);
+      if (pay.btc.address) l.push(`  Address: ${pay.btc.address}`);
+      if (pay.btc.network) l.push(`  Network: ${pay.btc.network}`);
+    }
+    if (pay.usdt && (pay.usdt.address || pay.usdt.network)) {
+      l.push(`USDT (TRC-20)`);
+      if (pay.usdt.address) l.push(`  Address: ${pay.usdt.address}`);
+      if (pay.usdt.network) l.push(`  Network: ${pay.usdt.network}`);
+    }
+    l.push(`⚠️ Crypto payments are handled in two separate networks. Send on the correct network only.`);
+    return l;
+  }
+  return [];
+}
+
+// Builds the two inner payment blocks (chronologie complète, même structure que
+// `chatPaymentInstructions`) en N'EXPOSANT qu'une méthode (sur-mesure) ou toutes.
+function buildChatInstructions(o: Order, pay: PaymentOptions, onlyKey?: string): string {
+  const CDIV = "─────────────────────────────";
+  const blocks: string[][] = [];
+  const total = o.totalAud;
+  const disc = Math.ceil(total * 0.85);
+
+  // Si la méthode choisie n'est PAS renseignée chez l'admin → repli sur TOUTES
+  // (option B) : on ne doit pas annoncer « Send with X » si X est vide.
+  if (onlyKey && chatPayBlockOne(pay, total, onlyKey).length === 0) {
+    onlyKey = undefined;
+  }
+
+  const soloAmount = onlyKey === "crypto" ? disc : total;
+
+  // Intro — si seule méthode: on l'annonce, SANS « whichever suits you best ».
+  if (onlyKey) {
+    const label = METHOD_LABELS[onlyKey] ?? onlyKey;
+    blocks.push([
+      `💳 Pay for your order ${o.id}`,
+      `Hi — your order is reserved. Send ${fmtAud(soloAmount)} with ${label} to confirm.`,
+    ]);
+  } else {
+    blocks.push([
+      `💳 Pay for your order ${o.id}`,
+      `Hi — your order is reserved. Send ${fmtAud(total)} with any of the options below — whichever suits you best.`,
+    ]);
+  }
+  blocks.push([`Status: payment pending`]);
+  blocks.push([
+    `📦 ORDER`,
+    o.items.map((it) => `${it.name} ×${it.quantity} — ${fmtAud(it.priceAud * it.quantity)}`).join("\n"),
+    `TOTAL: ${fmtAud(total)}`,
+  ]);
+  blocks.push([
+    `⏰ YOUR ITEMS ARE RESERVED FOR 30 MINUTES`,
+    `Stock is limited and these products are held for you for 30 minutes.`,
+    `If payment doesn't arrive in this window, the items go back to stock and another customer who pays first can take them.`,
+    `Need more time? Just reply to this message and we'll hold your order.`,
+  ]);
+  blocks.push([
+    `✅ AFTER YOU PAY`,
+    `Reply to this message with a screenshot of the payment and the name of the account it came from. We match it to your order and dispatch immediately.`,
+  ]);
+
+  // Méthode(s) de paiement — UNE (sur-mesure) ou TOUTES (repli/option B).
+  if (onlyKey) {
+    const one = chatPayBlockOne(pay, total, onlyKey);
+    if (one.length) blocks.push(one);
+    // (repli déjà traité en tête : si onlyKey restait vide on est passé à « toutes »)
+  } else {
+    for (const k of [`payid`, `bank`, `crypto`, `gift`]) {
+      const b = chatPayBlockOne(pay, total, k);
+      if (b.length) blocks.push(b);
+    }
+  }
+  blocks.push([`Questions? Reply to this message — a real person at VapeSpot will get back to you.`]);
+  return blocks.map((b) => b.join("\n")).join(`\n${CDIV}\n`);
+}
+
+/**
+ * ② SUR-MESURE (chat, plain) : `onlyKey` = la méthode choisie par le client.
+ * Chronologie COMPLÈTE conservée (status, order, 30 min, screenshot, footer).
+ * Si onlyKey défini → UNE seule méthode, sans « choisissez entre ». Sinon → toutes.
+ * Si la méthode choisie n'est pas remplie par l'admin → repli sur toutes (option B).
+ */
+export function chatPaymentInstructionsSelective(o: Order, pay: PaymentOptions, onlyKey?: string): string {
+  return buildChatInstructions(o, pay, onlyKey);
+}

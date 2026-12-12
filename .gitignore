@@ -49,3 +49,7 @@ do-worker/
 
 # Artefact de build des fonctions Pages (wrangler pages functions build)
 _worker.bundle
+
+# Harness d'aperçu local (parcours post-commande A→G) — JAMÁIS committé, sert
+# uniquement le dev/devserver local (port 5199). Isolé de tout build/prod.
+preview-survey/

@@ -49,6 +49,7 @@ export interface Order {
   lng: number | null;
   route: RouteInfo | null;             // tracé routier réel (calculé au checkout, jamais sur /track)
   paymentMethod: string | null;        // payid | bank | crypto | gift_card
+  surveyMethod?: string | null;        // parcours post-commande : SEULE méthode choisie par le client (payid|bank|crypto|gift) — permet le ② sur-mesure. Absente = l'admin envoie toutes les méthodes (repli/option B).
   driverLink: string | null;
   insuranceAmount: number;             // éditable en admin ; ne sort QUE dans l'email ④
   notes: string;

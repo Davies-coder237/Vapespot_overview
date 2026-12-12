@@ -28,7 +28,28 @@ type ServerFrame =
   | { type: "message"; message: ChatMsg }
   | { type: "typing"; active: boolean }
   | { type: "read"; upto: number }
-  | { type: "delete"; seq: number };
+  | { type: "delete"; seq: number }
+  // Parcours post-commande : le DO diffuse l'étape active + les réponses possibles
+  // (chips). step:"done" = quiz terminé normalement ; step:"cart" = le client a
+  // demandé à retourner au panier (on navigue).
+  | {
+      type: "survey";
+      step: string;
+      options?: { key: string; label: string; value?: string }[];
+      address?: string;
+    };
+
+// Réponse possible à une étape (miroir des options du DO).
+type SurveyOption = { key: string; label: string; value?: string };
+
+// État local du parcours : l'étape active + ses chips + l'adresse connue (pour
+// pré-remplir le formulaire). `delay` = nb de secondes écoulées (rappel doux).
+type SurveyState = {
+  step: string;
+  options: SurveyOption[];
+  address: string;
+  since: number; // timestamp (ms) de début de l'étape
+};
 
 type Status = "idle" | "connecting" | "open" | "reconnecting" | "offline";
 
@@ -59,6 +80,26 @@ export function ChatWidget() {
   );
   // ÉTAPE 6 — vrai/faux pour l'écran d'autorisation pleine écran (immanquable).
   const [showPushPrompt, setShowPushPrompt] = useState(false);
+
+  // ── Parcours post-commande (quiz A→G) ──
+  const [survey, setSurvey] = useState<SurveyState | null>(null);
+  // Saisie : formulaire adresse (Step D) / téléphone (Step E) ouvert → le chrono
+  // se fige tant que le client n'a pas validé (✕ Cancel / ✓ Confirm).
+  const [addrOpen, setAddrOpen] = useState(false);
+  const [phoneOpen, setPhoneOpen] = useState(false);
+  const [aStreet, setAStreet] = useState("");
+  const [aCity, setACity] = useState("");
+  const [aPostcode, setAPostcode] = useState("");
+  const [addrErr, setAddrErr] = useState<string | null>(null);
+  const [phoneVal, setPhoneVal] = useState("");
+  const [phoneErr, setPhoneErr] = useState<string | null>(null);
+  // Chrono : temps restant (s) pour l'étape en cours ; 0 + non saisi → rappel doux
+  // puis avance-auto. null si aucune étape active.
+  const [stepMs, setStepMs] = useState<number | null>(null);
+  // Le chrono est FIGÉ quand un formulaire (adresse/téléphone) est ouvert.
+  const [surveyPaused, setSurveyPaused] = useState(false);
+  const startedRef = useRef<string | null>(null); // étape pour laquelle le chrono tourne
+  const autoFiredRef = useRef<string | null>(null); // rappel-auto déjà envoyé pour cette étape
 
   const wsRef = useRef<WebSocket | null>(null);
   const shouldConnectRef = useRef(false);
@@ -138,6 +179,32 @@ export function ChatWidget() {
           // ÉTAPE 7 (Phase 2) : l'admin a supprimé ce message → il disparaît à l'écran
           // (et n'est plus dans l'historique au prochain reconnect). On filtre par seq.
           setMessages((m) => m.filter((x) => x.seq !== d.seq));
+        } else if (d.type === "survey") {
+          // Parcours post-commande : nouvelle étape (chips) / fin de quiz / retour panier.
+          if (d.step === "done") {
+            setSurvey(null);
+          } else if (d.step === "cart") {
+            // Le client a demandé à revenir au panier (Step C « I need a change »).
+            // On ferme le chat et on le ramène au panier en navigation client-side.
+            setSurvey(null);
+            setOpen(false);
+            shouldConnectRef.current = false;
+            try {
+              wsRef.current?.close();
+            } catch {
+              /* ignoré */
+            }
+            wsRef.current = null;
+            justPlacedRef.current = false;
+            navigate({ to: "/my-list" });
+          } else {
+            setSurvey({
+              step: d.step,
+              options: d.options || [],
+              address: d.address || "",
+              since: Date.now(),
+            });
+          }
         } else if (d.type === "history") {
           const msgs = d.messages || [];
           setMessages(msgs);
@@ -486,6 +553,161 @@ export function ChatWidget() {
     setStagedImages((s) => s.filter((_, idx) => idx !== i));
   };
 
+  // ── Parcours post-commande : réponses + chrono + formulaires ──
+
+  // Envoie la réponse du client à l'étape active au DO ({kind:"step"}).
+  const sendStep = (pick: string, value?: string) => {
+    const st = survey;
+    const ws = wsRef.current;
+    if (!st || !ws || ws.readyState !== 1) return;
+    try {
+      ws.send(JSON.stringify({ kind: "step", step: st.step, pick, value }));
+    } catch {
+      /* ignoré */
+    }
+  };
+
+  // Clic sur une chip d'étape. Pour Step D « Change address » / Step E « Add my
+  // number », on ouvre le formulaire (et on fige le chrono) au lieu d'envoyer :
+  // la réponse part seulement à la validation.
+  const onAnswer = (opt: SurveyOption) => {
+    const st = survey;
+    if (!st) return;
+    if (st.step === "D" && opt.key === "change" && opt.value === "form") {
+      setSurveyPaused(true);
+      setAddrOpen(true);
+      return;
+    }
+    if (st.step === "E" && opt.key === "phone" && opt.value === "type") {
+      setSurveyPaused(true);
+      setPhoneOpen(true);
+      return;
+    }
+    sendStep(opt.key);
+  };
+
+  // Découpe "21 Marina Drive, Ascot WA" en street / city / postcode pour pré-remplir
+  // le formulaire d'adresse du Step D.
+  const splitAddr = (addr: string) => {
+    const parts = addr.split(",").map((s) => s.trim());
+    let street = parts[0] || "";
+    let city = "";
+    let postcode = "";
+    if (parts.length >= 2) {
+      const seg = parts.slice(1).join(" ").trim().split(/\s+/);
+      if (seg.length && /^\d{4}$/.test(seg[seg.length - 1])) postcode = seg.pop()!;
+      city = seg.join(" ") || "";
+    }
+    return { street, city, postcode };
+  };
+
+  const confirmAddr = () => {
+    const street = aStreet.trim();
+    const city = aCity.trim();
+    const postcode = aPostcode.trim();
+    // Validation « raisonnable » — DANS le chat uniquement (le site reste inchangé).
+    if (street.length < 5 || !/\d/.test(street)) {
+      setAddrErr("Please check: street name with a number (e.g. 21 Marina Dr)");
+      return;
+    }
+    if (city.replace(/[^A-Za-z]/g, "").length < 2) {
+      setAddrErr("Please check the city / suburb");
+      return;
+    }
+    if (postcode && !/^\d{4}$/.test(postcode)) {
+      setAddrErr("Postcode (optional) must be 4 digits");
+      return;
+    }
+    const formatted = postcode ? `${street}, ${city} ${postcode}` : `${street}, ${city}`;
+    setAddrErr(null);
+    setSurveyPaused(false);
+    setAddrOpen(false);
+    sendStep("change", formatted); // nouvelle adresse → récap + notif TG
+  };
+  const cancelAddr = () => {
+    setSurveyPaused(false);
+    setAddrOpen(false);
+    setAddrErr(null);
+  };
+
+  const confirmPhone = () => {
+    const p = phoneVal.trim();
+    const digits = p.replace(/\D/g, "");
+    if (digits.length < 8 || digits.length > 12) {
+      setPhoneErr("Please enter a valid phone number (e.g. 04XX XXX XXX)");
+      return;
+    }
+    setPhoneErr(null);
+    setSurveyPaused(false);
+    setPhoneOpen(false);
+    sendStep("phone", p);
+  };
+  const cancelPhone = () => {
+    setSurveyPaused(false);
+    setPhoneOpen(false);
+    setPhoneErr(null);
+  };
+
+  // Rappel doux : après 60 s sans réponse, on avance avec un défaut (¯\_(ツ)_/¯
+  // l'étape ne bloque jamais, conformément au cahier des charges). Le DO ignore
+  // toute réponse périmée, donc un double envoi est sans risque.
+  const autoAdvance = (step: string) => {
+    if (step === "B") sendStep("none");
+    else if (step === "C") sendStep("confirm");
+    else if (step === "D") sendStep("confirm");
+    else if (step === "E") sendStep("skip");
+  };
+
+  // Chrono de chaque étape : 60 s, progrès affiché en barre. Figé quand un
+  // formulaire est ouvert. À 0 → rappel doux puis avance-auto une seule fois.
+  useEffect(() => {
+    if (!survey) {
+      setStepMs(null);
+      startedRef.current = null;
+      autoFiredRef.current = null;
+      setSurveyPaused(false);
+      return;
+    }
+    if (startedRef.current !== survey.step) {
+      startedRef.current = survey.step;
+      autoFiredRef.current = null;
+      setSurveyPaused(false);
+      setAddrOpen(false);
+      setPhoneOpen(false);
+      setAddrErr(null);
+      setPhoneErr(null);
+      if (survey.step === "D") {
+        const { street, city, postcode } = splitAddr(survey.address);
+        setAStreet(street);
+        setACity(city);
+        setAPostcode(postcode);
+      }
+      setStepMs(60000);
+      return;
+    }
+    if (surveyPaused) return; // formulaire ouvert → chrono figé
+    if (stepMs === null) return;
+    if (stepMs <= 0) {
+      if (autoFiredRef.current !== survey.step) {
+        autoFiredRef.current = survey.step; // une seule fois par étape
+        autoAdvance(survey.step);
+      }
+      return;
+    }
+    const t = setTimeout(() => setStepMs((s) => (s === null ? null : s - 1000)), 1000);
+    return () => clearTimeout(t);
+  }, [survey, stepMs, surveyPaused]);
+
+  // Remise à zéro du chrono si l'utilisateur ferme le chat.
+  useEffect(() => {
+    if (!open) {
+      setSurvey(null);
+      setAddrOpen(false);
+      setPhoneOpen(false);
+      setSurveyPaused(false);
+    }
+  }, [open]);
+
   return (
     <>
       <style>{`
@@ -686,6 +908,135 @@ export function ChatWidget() {
               </div>
             )}
           </div>
+
+          {/* ── Parcours post-commande : étape active (chips) / formulaires ── */}
+          {survey && addrOpen && (
+            <div className="border-t border-[#EEE] bg-[#FAFAFA] px-3 py-2.5">
+              <p className="mb-2 text-[11px] text-[#6E6E73]">
+                ⏸ Countdown paused — take your time. Update your delivery address:
+              </p>
+              <div className="space-y-2">
+                <input
+                  value={aStreet}
+                  onChange={(e) => setAStreet(e.target.value)}
+                  placeholder="Street &amp; number"
+                  className={`w-full rounded-lg border bg-white px-2.5 py-1.5 text-[13px] text-black placeholder:text-[#9E9E9E] focus:outline-none focus:border-[#7C3AED] ${
+                    addrErr ? "border-[#DC2626]" : "border-[#E8E8E8]"
+                  }`}
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    value={aCity}
+                    onChange={(e) => setACity(e.target.value)}
+                    placeholder="City / suburb"
+                    className="w-full rounded-lg border border-[#E8E8E8] bg-white px-2.5 py-1.5 text-[13px] text-black placeholder:text-[#9E9E9E] focus:outline-none focus:border-[#7C3AED]"
+                  />
+                  <input
+                    value={aPostcode}
+                    onChange={(e) => setAPostcode(e.target.value)}
+                    placeholder="Postcode (optional)"
+                    className="w-full rounded-lg border border-[#E8E8E8] bg-white px-2.5 py-1.5 text-[13px] text-black placeholder:text-[#9E9E9E] focus:outline-none focus:border-[#7C3AED]"
+                  />
+                </div>
+                {addrErr && (
+                  <p className="text-[11.5px] text-[#DC2626]">{addrErr}</p>
+                )}
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={cancelAddr}
+                    className="flex-1 rounded-lg border border-[#E8E8E8] bg-white px-3 py-2 text-[13px] text-[#6E6E73] hover:bg-[#F5F5F7]"
+                  >
+                    ✕ Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={confirmAddr}
+                    className="flex-1 rounded-lg bg-[#7C3AED] px-3 py-2 text-[13px] font-semibold text-white hover:bg-[#6d28d9]"
+                  >
+                    ✓ Confirm
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {survey && phoneOpen && (
+            <div className="border-t border-[#EEE] bg-[#FAFAFA] px-3 py-2.5">
+              <p className="mb-2 text-[11px] text-[#6E6E73]">
+                ⏸ Countdown paused — take your time. Your phone number (in case the courier needs you):
+              </p>
+              <input
+                value={phoneVal}
+                onChange={(e) => setPhoneVal(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && confirmPhone()}
+                placeholder="04XX XXX XXX"
+                inputMode="tel"
+                className={`w-full rounded-lg border bg-white px-2.5 py-1.5 text-[13px] text-black placeholder:text-[#9E9E9E] focus:outline-none focus:border-[#7C3AED] ${
+                  phoneErr ? "border-[#DC2626]" : "border-[#E8E8E8]"
+                }`}
+              />
+              {phoneErr && <p className="mt-1 text-[11.5px] text-[#DC2626]">{phoneErr}</p>}
+              <div className="mt-2 flex gap-2">
+                <button
+                  type="button"
+                  onClick={cancelPhone}
+                  className="flex-1 rounded-lg border border-[#E8E8E8] bg-white px-3 py-2 text-[13px] text-[#6E6E73] hover:bg-[#F5F5F7]"
+                >
+                  ✕ Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={confirmPhone}
+                  className="flex-1 rounded-lg bg-[#7C3AED] px-3 py-2 text-[13px] font-semibold text-white hover:bg-[#6d28d9]"
+                >
+                  ✓ Confirm
+                </button>
+              </div>
+            </div>
+          )}
+
+          {survey && !addrOpen && !phoneOpen && (
+            <div className="border-t border-[#EEE] bg-white px-3 py-2.5">
+              <div className="mb-2 flex items-center gap-2">
+                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#F0EEFF]">
+                  <div
+                    className="h-full rounded-full bg-[#7C3AED] transition-all duration-1000 ease-linear"
+                    style={{
+                      width: `${
+                        surveyPaused ? 100 : Math.max(0, ((stepMs ?? 0) / 60000) * 100)
+                      }%`,
+                    }}
+                  />
+                </div>
+                {stepMs != null && stepMs <= 30000 && !surveyPaused ? (
+                  <span className="whitespace-nowrap text-[10.5px] text-[#9E9E9E]">
+                    Still here — tap an option when you&apos;re ready
+                  </span>
+                ) : (
+                  <span className="whitespace-nowrap text-[10.5px] text-[#C4B5FD]">
+                    {surveyPaused ? "⏸ Paused" : `${Math.ceil((stepMs ?? 0) / 1000)}s`}
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {survey.options.map((opt, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => onAnswer(opt)}
+                    className={`rounded-lg border px-3 py-2.5 text-center text-[13px] font-medium transition-colors ${
+                      survey.options.length > 2
+                        ? "border-[#E8E8E8] bg-white text-[#333] hover:border-[#7C3AED] hover:bg-[#F7F4FF]"
+                        : "border-[#7C3AED]/30 bg-[#F7F4FF] text-[#6D28D9] hover:bg-[#EDE7FF]"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="border-t border-[#E8E8E8] bg-white px-3 py-2.5 md:rounded-b-2xl">
             {/* ÉTAPE 4 : aperçus des photos étagées, PAS encore envoyées */}
