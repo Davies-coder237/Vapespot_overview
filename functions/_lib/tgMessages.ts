@@ -83,6 +83,7 @@ export function tgPaymentInstructions(o: Order, pay: PaymentOptions): string {
     `<i>Status: payment pending</i>\n` +
     `\n${DIV}\n` +
     `<b>📦 ORDER</b>\n${items}\n<b>TOTAL: ${fmtAud(o.totalAud)}</b>\n` +
+    (o.deliveryAddress ? `\n${DIV}\n📍 <b>DELIVERY</b>\n${escapeHtml(o.deliveryAddress.trim())}\n` : "") +
     `\n${DIV}\n` +
     `⏰ <b>YOUR ITEMS ARE RESERVED FOR 30 MINUTES</b>\n` +
     `Stock is limited and these products are held for you for 30 minutes.\n` +
@@ -126,6 +127,11 @@ export function chatPaymentInstructions(o: Order, pay: PaymentOptions): string {
     o.items.map((it) => `${it.name} ×${it.quantity} — ${fmtAud(it.priceAud * it.quantity)}`).join("\n"),
     `TOTAL: ${fmtAud(o.totalAud)}`,
   ]);
+
+  // 2b. Delivery — l'adresse de livraison (règle utilisatrice : la montrer dans le ②).
+  if (o.deliveryAddress) {
+    blocks.push([`📍 DELIVERY`, o.deliveryAddress.trim()]);
+  }
 
   // 3. 30 min
   blocks.push([
@@ -438,6 +444,10 @@ function buildChatInstructions(o: Order, pay: PaymentOptions, onlyKey?: string):
     o.items.map((it) => `${it.name} ×${it.quantity} — ${fmtAud(it.priceAud * it.quantity)}`).join("\n"),
     `TOTAL: ${fmtAud(total)}`,
   ]);
+  const deliveryAddr = String(o.deliveryAddress || "").trim();
+  if (deliveryAddr) {
+    blocks.push([`📍 DELIVERY`, deliveryAddr]);
+  }
   blocks.push([
     `⏰ YOUR ITEMS ARE RESERVED FOR 30 MINUTES`,
     `Stock is limited and these products are held for you for 30 minutes.`,

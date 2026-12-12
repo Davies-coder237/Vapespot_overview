@@ -828,7 +828,7 @@ export function ChatWidget() {
               if (m.from === "system") {
                 return (
                   <div key={m.seq} className="flex justify-center">
-                    <div className="max-w-[90%] text-center rounded-xl bg-[#EFEBFF] border border-[#E2DAFF] px-3 py-2 text-[12.5px] text-[#4A3F7A] leading-snug whitespace-pre-line">
+                    <div className="max-w-[90%] min-w-0 text-center rounded-xl bg-[#EFEBFF] border border-[#E2DAFF] px-3 py-2 text-[12.5px] text-[#4A3F7A] leading-snug whitespace-pre-line break-words [overflow-wrap:anywhere]">
                       {m.text}
                     </div>
                   </div>
@@ -852,7 +852,7 @@ export function ChatWidget() {
               return (
                 <div key={m.seq} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
                   <div
-                    className={`max-w-[82%] rounded-2xl px-3 py-2 text-[13.5px] leading-snug whitespace-pre-line ${
+                    className={`min-w-0 max-w-[82%] rounded-2xl px-3 py-2 text-[13.5px] leading-snug whitespace-pre-line break-words ${
                       mine
                         ? "bg-[#7C3AED] text-white rounded-br-sm"
                         : "bg-white border border-[#E8E8E8] text-black rounded-bl-sm"
@@ -892,8 +892,8 @@ export function ChatWidget() {
                         )}
                       </>
                     ) : (
-                      <div className="flex items-end gap-1.5">
-                        <span className="whitespace-pre-line break-words">
+                      <div className="flex items-end gap-1.5 min-w-0">
+                        <span className="whitespace-pre-line break-words [overflow-wrap:anywhere] min-w-0 flex-1">
                           {m.text}
                         </span>
                         <span
