@@ -461,7 +461,7 @@ export function ChatWidget() {
       top: listRef.current.scrollHeight,
       behavior: "smooth",
     });
-  }, [messages, status, open]);
+  }, [messages, status, open, adminTyping]);
 
   // Signal « le client écrit » → le DO envoie la pastille "typing…" à l'admin.
   // On ne renvoie le démarrage qu'une fois par séquence (pas à chaque frappe) ;
@@ -911,17 +911,25 @@ export function ChatWidget() {
                 </div>
               );
             })}
-            {adminTyping && (
+          </div>
+
+          {/* ── « Support is typing… » TOUJOURS visible (12/12) ──
+             Placé HORS de la liste scrollable ci-dessus (dans listRef) : il ne se
+             perd plus en bas du fil quand le client fait défiler. Épinglé juste
+             sous les messages, au-dessus du formulaire / de l'input, donc visible
+             sans aucun défilement. */}
+          {adminTyping && (
+            <div className="px-3 pb-1.5 bg-[#FAFAFA]">
               <div className="flex justify-start">
-                <div className="max-w-[82%] rounded-2xl px-3 py-2.5 bg-white border border-[#E8E8E8] text-black rounded-bl-sm flex items-center gap-1.5">
+                <div className="inline-flex rounded-2xl px-3 py-2 bg-white border border-[#E8E8E8] text-black rounded-bl-sm items-center gap-1.5">
                   <span className="typing-dot" />
                   <span className="typing-dot" style={{ animationDelay: "150ms" }} />
                   <span className="typing-dot" style={{ animationDelay: "300ms" }} />
                   <span className="ml-1.5 text-[12px] text-[#9E9E9E]">Support is typing…</span>
                 </div>
               </div>
-            )}
-          </div>
+            </div>
+          )}
 
           {/* ── Parcours post-commande : étape active (chips) / formulaires ── */}
           {survey && addrOpen && (
