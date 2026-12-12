@@ -712,6 +712,21 @@ export function ChatWidget() {
     setStagedImages((s) => s.filter((_, idx) => idx !== i));
   };
 
+  // ── 12/12 REPLY — clic sur la miniature citée → on fait défiler jusqu'au message
+  // original (jump-to-quote, comme WhatsApp). scrollIntoView centre la bulle cible
+  // dans le fil ; si le message n'est plus dans l'historique → rien (silencieux).
+  const scrollToMessage = (seq: number) => {
+    const list = listRef.current;
+    if (!list) return;
+    const target = list.querySelector(`[data-seq="${seq}"]`);
+    if (!target) return;
+    try {
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+    } catch {
+      target.scrollIntoView();
+    }
+  };
+
   // ── 12/12 REPLY — sélection d'un message à citer par geste ──
   // Trois gestes acceptés (habitudes AU mélangées) : swipe à GAUCHE, swipe à
   // DROITE, ou APPUI LONG. Tous sélectionnent le message → la barre « Reply to »
@@ -1060,6 +1075,7 @@ export function ChatWidget() {
               return (
                 <div key={m.seq} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
                   <div
+                    data-seq={m.seq}
                     data-copyable={isPaymentMessage(m) ? "" : undefined}
                     onPointerDown={(e) => gesture.start(e, m)}
                     onPointerMove={(e) => gesture.move(e, m)}
@@ -1084,9 +1100,20 @@ export function ChatWidget() {
                         : null;
                       return (
                         <div
-                          className={`mb-1.5 rounded-lg border-l-2 px-2 py-1 text-[11.5px] leading-snug ${
+                          data-reply-quote
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => scrollToMessage(m.replyTo as number)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              scrollToMessage(m.replyTo as number);
+                            }
+                          }}
+                          title={qText ? "Jump to the quoted message" : undefined}
+                          className={`group mb-1.5 rounded-lg border-l-2 px-2 py-1 text-[11.5px] leading-snug cursor-pointer transition hover:bg-[#F0EBFF] ${
                             mine
-                              ? "border-[#E2DAFF] bg-[#FFFFFF]/15 text-white/90"
+                              ? "border-[#E2DAFF] bg-[#FFFFFF]/15 text-white/90 hover:bg-[#FFFFFF]/25"
                               : "border-[#9F7AEA] bg-[#F6F3FF] text-[#6E6E73]"
                           }`}
                         >
