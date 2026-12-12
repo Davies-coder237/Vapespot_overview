@@ -141,6 +141,19 @@
     background-color: var(--color-background);
     color: var(--color-foreground);
   }
+
+  /* ── FIX ZOOM iOS (12/12) ──────────────────────────────────────────────
+     iOS zoome automatiquement sur un champ de saisie dont la police est
+     < 16px au moment du focus (comportement standard d'iOS Safari, pas un
+     paramètre de l'appareil). Résultat : le site « zoomait » à chaque tap
+     sur un champ (chat, order summary, search…). Pour bloquer ce zoom,
+     TOUS les champs doivent être ≥ 16px — mais uniquement sur les device
+     WebKit avec robinets (iOS). Le rendu desktop ne change PAS. */
+  @supports (-webkit-touch-callout: none) {
+    input, textarea, select {
+      font-size: 16px !important;
+    }
+  }
 }
 
 /* ════ Blocs SEO (maillage interne) injectés dans le HTML statique ════
