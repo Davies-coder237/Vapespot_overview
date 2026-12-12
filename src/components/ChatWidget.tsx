@@ -24,6 +24,7 @@ type ChatMsg = {
   image?: string;
   at: string;
   seq: number;
+  replyTo?: number; // 12/12 REPLY : seq du message cité au-dessus de cette réponse
 };
 type ServerFrame =
   | { type: "history"; messages: ChatMsg[] }
@@ -96,6 +97,11 @@ export function ChatWidget() {
   // navigue sur le site, ou revient après absence). 0 dès que le chat s'ouvre.
   const [unreadCount, setUnreadCount] = useState(0);
   const [input, setInput] = useState("");
+  // 12/12 REPLY (WhatsApp-like) : seq du message actuellement sélectionné pour
+  // répondre (swipe gauche/droite ou appui long). null = pas de reply en cours.
+  // La réponse part avec ce `replyTo` ; la barre « Reply to <extrait> » s'affiche
+  // au-dessus de la saisie et se ferme sur ✕.
+  const [replyToSeq, setReplyToSeq] = useState<number | null>(null);
   // ÉTAPE 4 : photo(s) en 2 temps — les images choisies sont étagées en aperçu
   // (vignettes + ✕), PAS envoyées; elles partent quand le client tape Envoyer,
   // avec une légende optionnelle (appliquée à la 1re image).
@@ -141,6 +147,17 @@ export function ChatWidget() {
   const emailRef = useRef("");
   const amountRef = useRef("");
   const listRef = useRef<HTMLDivElement | null>(null);
+  // 12/12 REPLY — état du geste en cours sur une bulle (swipe gauche/droite ou
+  // appui long) pour la sélection du message à citer. Empêché de sélectionner un
+  // texte dans une bulle de paiement copiable.
+  const gestureRef = useRef<{
+    seq: number;
+    x: number;
+    y: number;
+    t: number;
+    moved: boolean;
+    lpT?: ReturnType<typeof setTimeout> | null;
+  }>({ seq: -1, x: 0, y: 0, t: 0, moved: false, lpT: null });
   const fileRef = useRef<HTMLInputElement | null>(null);
   // Statut de frappe côté client → signal léger sur la WS (le DO l'envoie à
   // l'admin en "typing…" via sendChatAction). Throttlé côté DO.
@@ -673,8 +690,9 @@ export function ChatWidget() {
     }
     const text = input.trim();
     if (!text) return;
-    ws.send(JSON.stringify({ kind: "text", text }));
+    ws.send(JSON.stringify({ kind: "text", text, replyTo: replyToSeq ?? undefined }));
     setInput("");
+    setReplyToSeq(null); // la réponse a été envoyée → on ferme la barre de reply
   };
 
   const onImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -692,6 +710,55 @@ export function ChatWidget() {
     const img = stagedImages[i];
     if (img) URL.revokeObjectURL(img.url);
     setStagedImages((s) => s.filter((_, idx) => idx !== i));
+  };
+
+  // ── 12/12 REPLY — sélection d'un message à citer par geste ──
+  // Trois gestes acceptés (habitudes AU mélangées) : swipe à GAUCHE, swipe à
+  // DROITE, ou APPUI LONG. Tous sélectionnent le message → la barre « Reply to »
+  // s'affiche. Les bulles de paiement copiables sont exemptées (inCopyable → on
+  // ne vole pas la sélection de texte pour copier les coordonnées).
+  const gesture = {
+    start(e: React.PointerEvent, m: ChatMsg) {
+      if (m.from === "client" && isPaymentMessage(m)) {
+        gestureRef.current = { seq: -1, x: 0, y: 0, t: 0, moved: false, lpT: null };
+        return;
+      }
+      const g = gestureRef.current;
+      g.seq = m.seq;
+      g.x = e.clientX;
+      g.y = e.clientY;
+      g.t = Date.now();
+      g.moved = false;
+      if (g.lpT) clearTimeout(g.lpT);
+      // Appui long = sélection après 500 ms (même si on n'a pas bougé).
+      g.lpT = setTimeout(() => {
+        const cur = gestureRef.current;
+        if (cur.seq === m.seq && !cur.moved) {
+          cur.moved = true;
+          setReplyToSeq((curSeq) => (curSeq === m.seq ? null : m.seq)); // toggle
+        }
+      }, 500);
+    },
+    move(e: React.PointerEvent, m: ChatMsg) {
+      const g = gestureRef.current;
+      if (g.seq !== m.seq) return;
+      const dx = e.clientX - g.x;
+      const dy = e.clientY - g.y;
+      // Seuil de glissement : horizontal > 35px, plus grand que la verticale
+      // (évite de déclencher sur un scroll vertical du fil).
+      if (Math.abs(dx) > 35 && Math.abs(dx) > Math.abs(dy)) {
+        g.moved = true;
+        if (g.lpT) { clearTimeout(g.lpT); g.lpT = null; }
+        setReplyToSeq((curSeq) => (curSeq === m.seq ? null : m.seq));
+        g.seq = -1; // déclenché une fois
+      }
+    },
+    end(m: ChatMsg) {
+      const g = gestureRef.current;
+      if (g.lpT) { clearTimeout(g.lpT); g.lpT = null; }
+      // Appui long sans mouvement → déjà déclenché dans le timeout ; rien à faire ici.
+      if (g.seq === m.seq) g.seq = -1;
+    },
   };
 
   // ── Parcours post-commande : réponses + chrono + formulaires ──
@@ -994,12 +1061,42 @@ export function ChatWidget() {
                 <div key={m.seq} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
                   <div
                     data-copyable={isPaymentMessage(m) ? "" : undefined}
-                    className={`min-w-0 max-w-[82%] rounded-2xl px-3 py-2 text-[13.5px] leading-snug whitespace-pre-line break-words ${
+                    onPointerDown={(e) => gesture.start(e, m)}
+                    onPointerMove={(e) => gesture.move(e, m)}
+                    onPointerUp={() => gesture.end(m)}
+                    onPointerCancel={() => gesture.end(m)}
+                    className={`min-w-0 max-w-[82%] rounded-2xl px-3 py-2 text-[13.5px] leading-snug whitespace-pre-line break-words touch-pan-y ${
                       mine
                         ? "bg-[#7C3AED] text-white rounded-br-sm"
                         : "bg-white border border-[#E8E8E8] text-black rounded-bl-sm"
                     } ${isPaymentMessage(m) ? "select-text [user-select:text] [-webkit-user-select:text]" : ""}`}
                   >
+                    {/** 12/12 REPLY — miniature du message cité au-dessus de la
+                       réponse (pattern WhatsApp). Résolu depuis l'historique par seq ;
+                       si introuvable (supprimé/purgé/hors MAX_HISTORY) → libellé neutre. */}
+                    {m.replyTo != null && (() => {
+                      const quoted = messages.find((mm) => mm.seq === m.replyTo);
+                      const qWho = quoted ? (quoted.from === "client" ? "You" : "VapeSpot") : "a previous message";
+                      const qText = quoted
+                        ? quoted.kind === "image"
+                          ? "📷 Photo"
+                          : (quoted.text || "").replace(/\s+/g, " ").trim().slice(0, 80) || "Message"
+                        : null;
+                      return (
+                        <div
+                          className={`mb-1.5 rounded-lg border-l-2 px-2 py-1 text-[11.5px] leading-snug ${
+                            mine
+                              ? "border-[#E2DAFF] bg-[#FFFFFF]/15 text-white/90"
+                              : "border-[#9F7AEA] bg-[#F6F3FF] text-[#6E6E73]"
+                          }`}
+                        >
+                          <p className={`font-semibold ${mine ? "text-white/95" : "text-[#5B3DF5]"}`}>
+                            {qWho}
+                          </p>
+                          <p className="truncate">{qText ?? "⌀ replied to a message that was removed"}</p>
+                        </div>
+                      );
+                    })()}
                     {m.kind === "image" && m.image ? (
                       <>
                         <img
@@ -1269,6 +1366,33 @@ export function ChatWidget() {
                 </span>
               </div>
             )}
+            {/* 12/12 REPLY — barre « Reply to » au-dessus de la saisie : montre le
+               message sélectionné (seq) et un ✕ pour annuler. */}
+            {replyToSeq != null && (() => {
+              const quoted = messages.find((mm) => mm.seq === replyToSeq);
+              if (!quoted) return null;
+              const who = quoted.from === "client" ? "You" : "VapeSpot";
+              const preview = quoted.kind === "image"
+                ? "📷 Photo"
+                : (quoted.text || "").replace(/\s+/g, " ").trim().slice(0, 60) || "Message";
+              return (
+                <div className="mb-1.5 flex items-center gap-2 rounded-xl border border-[#E2DAFF] bg-[#EFEBFF] px-2.5 py-1.5">
+                  <MessageCircle className="h-3.5 w-3.5 shrink-0 text-[#7C3AED]" />
+                  <div className="min-w-0 flex-1 leading-tight">
+                    <p className="text-[10.5px] font-semibold text-[#5B3DF5]">Reply to {who}</p>
+                    <p className="truncate text-[11.5px] text-[#4A3F7A]">{preview}</p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Cancel reply"
+                    onClick={() => setReplyToSeq(null)}
+                    className="shrink-0 rounded-full p-1 text-[#7C3AED] hover:bg-[#E2DAFF]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              );
+            })()}
             <div className="flex items-end gap-2">
               <input
                 type="file"
