@@ -227,19 +227,19 @@ export function ChatWidget() {
           else setAdminTyping(true);
           scheduleTypingClearRef.current();
           // ÉTAPE 6 — cas commande SANS écrire (messages déjà dans l'historique) :
-          // on offre le popup si l'historique contient le « please wait » de l'admin
-          // et AUCUN vrai message tapé par le client (les seuls from:"client" = le
-          // auto « 🛒 Order … has been placed »).
+          // on offre le popup si l'historique contient la rassurance de Step A
+          // (from:"system", « ✅ Order placed — ») et AUCUN vrai message tapé par
+          // le client (les seuls from:"client" = le auto « 🛒 Order … has been placed »).
           if (!pushPromptShownRef.current && justPlacedRef.current) {
-            const hasWait = msgs.some(
+            const hasStepA = msgs.some(
               (mm) =>
-                mm.from === "admin" && /\bhas been received\b/.test(mm.text || ""),
+                mm.from === "system" && /✅ Order placed/.test(mm.text || ""),
             );
             const typedByClient = msgs.some(
               (mm) =>
                 mm.from === "client" && !/\bhas been placed\b/.test(mm.text || ""),
             );
-            if (hasWait && !typedByClient) offerPushAfterClientMsgRef.current();
+            if (hasStepA && !typedByClient) offerPushAfterClientMsgRef.current();
           }
         } else if (d.type === "message" && d.message) {
           setMessages((m) => [...m, d.message]);
@@ -252,16 +252,17 @@ export function ChatWidget() {
               clearTimeout(typingClearRef.current);
               typingClearRef.current = null;
             }
-            // ÉTAPE 6 — cas commande SANS écrire : le popup apparaît après le message
-            // auto « please wait for details » (from:admin, « has been received »),
+            // ÉTAPE 6 — (RASSURANCE ADMIN SUPPRIMÉE 12/12 : l'ancien « has been
+            // received » n'existe plus — Step A gère la rassurance). Le popup push
+            // est donc offert sur le message SYSTÈME de Step A juste après la commande,
             // et uniquement si le client n'a pas tapé de message avant.
-            if (
-              !clientTypedRef.current &&
-              d.message.kind === "text" &&
-              /\bhas been received\b/.test(d.message.text || "")
-            ) {
-              offerPushAfterClientMsgRef.current();
-            }
+          }
+          if (
+            d.message.from === "system" &&
+            d.message.kind === "text" &&
+            /✅ Order placed/.test(d.message.text || "")
+          ) {
+            offerPushAfterClientMsgRef.current();
           }
           // ÉTAPE 6 — message RÉEL tapé par le client (écho) → on offre le popup après
           // son 1er message. Le message auto « 🛒 Order … has been placed » (client sans
