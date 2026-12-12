@@ -1145,11 +1145,6 @@ export function ChatWidget() {
                         {receipt}
                       </div>
                     )}
-                    {!mine && isPaymentMessage(m) && (
-                      <p className="mt-1.5 flex items-center gap-1 text-[10.5px] leading-none text-[#7C3AED] select-none [user-select:none]">
-                        📋 Select to copy your payment details
-                      </p>
-                    )}
                   </div>
                 </div>
               );

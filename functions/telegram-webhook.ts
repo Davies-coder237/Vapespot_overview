@@ -41,12 +41,17 @@ export async function onRequest(context: any): Promise<Response> {
   // ── 1) clic sur « ↩️ Reply » : on retient la conversation cible ──
   const cq = update.callback_query;
   if (cq) {
-    const clientId = String(cq.data ?? "").trim();
+    // 12/12 REPLY : callback_data = `clientId|seq` (la réponse doit citer CE
+    // message client). On sépare ; si pas de `|`, seq absent → réponse simple.
+    const raw = String(cq.data ?? "").trim();
+    const [clientId, seqStr] = raw.split("|");
+    const seq = seqStr && /^\d+$/.test(seqStr) ? Number(seqStr) : null;
     const chatId = cq.message?.chat?.id;
     if (clientId && chatId != null) {
+      const pending = seq != null ? `${clientId}|${seq}` : clientId;
       await env.VAPESPOT_ORDERS.put(
         `chat-pending:${chatId}`,
-        clientId,
+        pending,
         { expirationTtl: PENDING_TTL }
       );
     }
@@ -81,10 +86,14 @@ export async function onRequest(context: any): Promise<Response> {
   if (chatId == null || String(chatId) !== String(env.TELEGRAM_CHAT_ID)) return ok();
 
   const pendingKey = `chat-pending:${chatId}`;
-  const clientId = await env.VAPESPOT_ORDERS.get(pendingKey);
-  if (!clientId) return ok(); // réponse sans bouton cible → ignorée
+  const pendingVal = await env.VAPESPOT_ORDERS.get(pendingKey);
+  if (!pendingVal) return ok(); // réponse sans bouton cible → ignorée
 
   await env.VAPESPOT_ORDERS.delete(pendingKey);
+
+  // 12/12 REPLY : `clientId|seq` → on reprend le clientId et le seq à citer.
+  const [clientId, seqStr] = pendingVal.split("|");
+  const replyTo = seqStr && /^\d+$/.test(seqStr) ? Number(seqStr) : null;
 
   let text = "";
   if (typeof msg.text === "string" && msg.text.length > 0) {
@@ -108,14 +117,18 @@ export async function onRequest(context: any): Promise<Response> {
         await stub.fetch("https://x/push", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ image: "/chatimg/" + key, text: text || undefined }),
+          body: JSON.stringify({
+            image: "/chatimg/" + key,
+            text: text || undefined,
+            replyTo: replyTo ?? undefined,
+          }),
         });
       }
     } else {
       await stub.fetch("https://x/push", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, replyTo: replyTo ?? undefined }),
       });
     }
   } catch (e) {

@@ -48,7 +48,7 @@ const json = (o: unknown, status = 200, extraHeaders: Record<string, string> = {
 async function pushToChat(
   env: any,
   clientId: string,
-  payload: { text?: string; image?: string; typing?: boolean }
+  payload: { text?: string; image?: string; typing?: boolean; replyTo?: number }
 ): Promise<{ ok: boolean; error?: string }> {
   if (!clientId) return { ok: false, error: "missing_client_id" };
   try {
@@ -334,6 +334,18 @@ function pageShell(title: string, body: string, csrf: string): string {
     `.cprev-x{position:absolute;top:-8px;right:-8px;background:var(--errbg);color:var(--err);border:1px solid #efb3b3;border-radius:99px;width:20px;height:20px;line-height:1;cursor:pointer;font-size:13px;font-weight:700}` +
     `.rdel{position:absolute;top:3px;left:3px;background:#fff;color:var(--err);border:1px solid #efb3b3;border-radius:6px;width:22px;height:22px;line-height:1;cursor:pointer;font-size:12px;opacity:0;transition:opacity .12s;z-index:2}` +
     `.chatrow:hover .rdel{opacity:1}` +
+    // 12/12 REPLY — bouton ↩️ (hover) + miniature du message cité façon WhatsApp.
+    `.rrep{position:absolute;top:3px;right:3px;background:#fff;color:var(--acc-d);border:1px solid #d8c9f7;border-radius:6px;width:22px;height:22px;line-height:1;cursor:pointer;font-size:12px;opacity:0;transition:opacity .12s;z-index:2}` +
+    `.chatrow:hover .rrep{opacity:1}` +
+    `.cquote{margin-bottom:5px;padding:5px 8px;border-left:2px solid #9F7AEA;background:rgba(124,58,237,.06);border-radius:7px;font-size:12px;line-height:1.35;color:var(--mut)}` +
+    `.cquote b{display:block;color:var(--acc-d);font-size:11.5px}` +
+    `.chatrow.me .cquote{border-left-color:rgba(255,255,255,.55);background:rgba(255,255,255,.10);color:rgba(255,255,255,.92)}` +
+    `.chatrow.me .cquote b{color:#fff}` +
+    `.replybar{display:flex;align-items:center;gap:8px;padding:7px 10px;background:#F7F5FF;border:1px solid var(--edge);border-left:3px solid var(--acc);border-radius:9px;font-size:12.5px;color:var(--txt)}` +
+    `.replybar[hidden]{display:none}` +
+    `.rbl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}` +
+    `.rbar-x{background:transparent;border:0;color:var(--mut);font-size:15px;line-height:1;cursor:pointer;padding:2px 4px;flex:0 0 auto}` +
+    `.rbar-x:hover{color:var(--err)}` +
     `</style></head><body><div class="app">` +
     `<div class="sb-backdrop" id="sbBackdrop" onclick="closeSidebar()"></div>` +
     `${body}` +
@@ -718,12 +730,20 @@ function chatAdminPage(convs: any[], csrf: string, chatCount: number): string {
     `const bell=(ok,txt)=>{const n=document.getElementById('banner');n.className='banner '+(ok?'ok':'err');n.textContent=(txt!==undefined)?txt:''};` +
     `function escChat(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}` +
     `function timeAgo(iso){const s=Math.max(0,Math.floor((Date.now()-new Date(iso).getTime())/1000));if(s<60)return s+'s';if(s<3600)return Math.floor(s/60)+'m';if(s<86400)return Math.floor(s/3600)+'h';return Math.floor(s/86400)+'d'}` +
-    `let activeCid=null,pollTimer=null,pendingPhotos=[];` +
+    `let activeCid=null,pollTimer=null,pendingPhotos=[],replySeq=null,lastMsgs=[];` +
+    `function quotedOf(seq){return (lastMsgs||[]).find(function(x){return x.seq===seq})}` +
     `function nearBottom(el){return el&&el.scrollTop+el.clientHeight>=el.scrollHeight-40}` +
     `async function fetchThread(cid){const r=await fetch(location.pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'view-chat',clientId:cid,_csrf:window.__csrf})});return r.json()}` +
-    `function msgHTML(m){const when=m.at?new Date(m.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'';const cls=m.from==='client'?'them':(m.from==='admin'?'me':'sys');const del='<button class="rdel" type="button" onclick="delMessage('+escChat(m.seq)+')" title="Delete message">🗑</button>';let box;if(m.kind==='image'){let src=String(m.image||'');if(src&&src.charAt(0)!=='/')src='/chatimg/'+src;box='<img class="ci" src="'+escChat(src)+'" alt="photo">'+(m.text?'<div class="ctext">'+escChat(m.text)+'</div>':'')}else{box='<div class="ctext">'+escChat(m.text||'')+'</div>'}return '<div class="chatrow '+cls+'">'+del+box+'<span class="ctime">'+escChat(when)+'</span></div>'}` +
-    `function paintMessages(j,autoScroll){const el=document.getElementById('chatbody');if(!el)return;const msgs=Array.isArray(j.messages)?j.messages:[];let rows=msgs.map(msgHTML).join('');if(j.clientTyping)rows+='<div class="chatrow sys">'+escChat('Client is typing…')+'</div>';el.innerHTML=rows||'<div class="chat-empty">No messages yet.</div>';if(autoScroll)el.scrollTop=el.scrollHeight}` +
-    `function buildThreadFrame(j){const who=(j.visitor?('Visitor '+j.visitor+' · '):'')+(j.orderNumber?(''+j.orderNumber):'');const flag=(j.returning?'<span class="ti-flag" style="margin-left:8px;display:inline-block">🔄 Previous customer</span>':'');const pane=document.getElementById('cthread');pane.innerHTML='<div class="chat-head"><div class="who"><button class="cthread-back" type="button" onclick="closeThread()" title="Back to conversations" aria-label="Back">‹</button><span style="margin-left:2px">💬</span> <b>'+escChat(who)+'</b>'+flag+'</div><button class="btn ghost" type="button" style="font-size:12px;padding:4px 10px" onclick="purgeChat()" title="Purge this entire conversation (delete all messages)">🗑 Purge</button></div><div id="chatbody" class="chat-body2"></div><div class="composer"><div id="cprev" class="cprev" hidden></div><textarea id="cmsg" placeholder="Reply to the customer…" onfocus="adminTyping()" onkeydown="if(event.keyCode===13&&!event.shiftKey){event.preventDefault();sendMsg()}"></textarea><div class="tools"><label class="btn ghost" style="font-size:12px;cursor:pointer;margin:0">📷 Add photos<input type="file" id="cphoto" accept="image/*" multiple hidden onchange="stagePhotos(this)"></label><button class="btn" type="button" id="csend" onclick="sendMsg()">Send</button></div></div>';paintMessages(j,true)}` +
+    `function msgHTML(m){const when=m.at?new Date(m.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'';const cls=m.from==='client'?'them':(m.from==='admin'?'me':'sys');const del='<button class="rdel" type="button" onclick="delMessage('+escChat(m.seq)+')" title="Delete message">🗑</button>';` +
+    `const rep= m.from==='system'?'':'<button class="rrep" type="button" onclick="selectReply('+escChat(m.seq)+')" title="Reply to this message">↩️</button>';` +
+    `let quote='';` +
+    `if(m.replyTo!=null){const q=quotedOf(m.replyTo);const qWho=q?(q.from==='client'?'You':'VapeSpot'):'a previous message';const qText=q?(q.kind==='image'?'📷 Photo':(String(q.text||'').replace(/\s+/g,' ').trim().slice(0,80)||'Message')):'';quote='<div class="cquote"><b>'+escChat(qWho)+'</b><div class="cqtext">'+escChat(qText||'⌀ replied to a message that was removed')+'</div></div>'}` +
+    `let box;if(m.kind==='image'){let src=String(m.image||'');if(src&&src.charAt(0)!=='/')src='/chatimg/'+src;box='<img class="ci" src="'+escChat(src)+'" alt="photo">'+quote+(m.text?'<div class="ctext">'+escChat(m.text)+'</div>':'')}else{box=quote+'<div class="ctext">'+escChat(m.text||'')+'</div>'}return '<div class="chatrow '+cls+'">'+del+rep+box+'<span class="ctime">'+escChat(when)+'</span></div>'}` +
+    `function paintMessages(j,autoScroll){const el=document.getElementById('chatbody');if(!el)return;const msgs=Array.isArray(j.messages)?j.messages:[];lastMsgs=msgs;let rows=msgs.map(msgHTML).join('');if(j.clientTyping)rows+='<div class="chatrow sys">'+escChat('Client is typing…')+'</div>';el.innerHTML=rows||'<div class="chat-empty">No messages yet.</div>';if(autoScroll)el.scrollTop=el.scrollHeight}` +
+    `function buildThreadFrame(j){const who=(j.visitor?('Visitor '+j.visitor+' · '):'')+(j.orderNumber?(''+j.orderNumber):'');const flag=(j.returning?'<span class="ti-flag" style="margin-left:8px;display:inline-block">🔄 Previous customer</span>':'');const pane=document.getElementById('cthread');replySeq=null;lastMsgs=[];pane.innerHTML='<div class="chat-head"><div class="who"><button class="cthread-back" type="button" onclick="closeThread()" title="Back to conversations" aria-label="Back">‹</button><span style="margin-left:2px">💬</span> <b>'+escChat(who)+'</b>'+flag+'</div><button class="btn ghost" type="button" style="font-size:12px;padding:4px 10px" onclick="purgeChat()" title="Purge this entire conversation (delete all messages)">🗑 Purge</button></div><div id="chatbody" class="chat-body2"></div><div class="composer"><div id="replybar" class="replybar" hidden></div><div id="cprev" class="cprev" hidden></div><textarea id="cmsg" placeholder="Reply to the customer…" onfocus="adminTyping()" onkeydown="if(event.keyCode===13&&!event.shiftKey){event.preventDefault();sendMsg()}"></textarea><div class="tools"><label class="btn ghost" style="font-size:12px;cursor:pointer;margin:0">📷 Add photos<input type="file" id="cphoto" accept="image/*" multiple hidden onchange="stagePhotos(this)"></label><button class="btn" type="button" id="csend" onclick="sendMsg()">Send</button></div></div>';paintMessages(j,true)}` +
+    `function renderReplyBar(){const bar=document.getElementById('replybar');if(!bar)return;const q=replySeq!=null?quotedOf(replySeq):null;if(!q){bar.hidden=true;bar.innerHTML='';return}const qName=q.from==='client'?'You':'VapeSpot';const qText=q.kind==='image'?'📷 Photo':(String(q.text||'').replace(/\s+/g,' ').trim().slice(0,60)||'Message');bar.hidden=false;bar.innerHTML='<span class="rbl">↩️ Reply to <b>'+escChat(qName)+'</b>: '+escChat(qText)+'</span><button class="rbar-x" type="button" onclick="clearReply()" title="Cancel reply">✕</button>'}` +
+    `function selectReply(seq){seq=Number(seq);if(!(seq>0))return;replySeq=seq;renderReplyBar();const ta=document.getElementById('cmsg');if(ta)ta.focus()}` +
+    `function clearReply(){replySeq=null;const bar=document.getElementById('replybar');if(bar){bar.hidden=true;bar.innerHTML=''}}` +
     `function markActive(cid){document.querySelectorAll('.thread-item').forEach(el=>el.classList.toggle('active',el.dataset.cid===cid))}` +
     `function openSplit(){const sp=document.getElementById('split');if(sp)sp.classList.add('open')}` +
     `function closeThread(){if(pollTimer)clearInterval(pollTimer);pollTimer=null;activeCid=null;const sp=document.getElementById('split');if(sp)sp.classList.remove('open')}` +
@@ -733,7 +753,7 @@ function chatAdminPage(convs: any[], csrf: string, chatCount: number): string {
     `function renderPending(){const prev=document.getElementById('cprev');if(!prev)return;if(!pendingPhotos.length){prev.innerHTML='';prev.hidden=true;return}let items='';for(let i=0;i<pendingPhotos.length;i++){items+='<div class="cprev-item"><img src="'+pendingPhotos[i].url+'" alt="photo"><button class="cprev-x" type="button" onclick="removePhoto('+i+')" title="Remove photo">×</button></div>'}prev.innerHTML=items+'<div class="mut" style="font-size:11px;align-self:center;max-width:150px">'+pendingPhotos.length+' photo(s) — sent when you click Send (text above becomes the caption of the first photo).</div>';prev.hidden=false}` +
     `function stagePhotos(input){const files=input.files;if(!files||!files.length||!activeCid)return;for(let k=0;k<files.length;k++){const f=files[k];if(f.type&&f.type.indexOf('image/')!==0)continue;pendingPhotos.push({file:f,url:URL.createObjectURL(f)})}input.value='';renderPending()}` +
     `function removePhoto(i){if(pendingPhotos[i]&&pendingPhotos[i].url){try{URL.revokeObjectURL(pendingPhotos[i].url)}catch(e){}}pendingPhotos.splice(i,1);renderPending()}` +
-    `async function sendMsg(){const ta=document.getElementById('cmsg');const text=ta?ta.value.trim():'';if(!activeCid)return;if(!pendingPhotos.length&&!text)return;const btn=document.getElementById('csend');const old=btn.textContent;btn.textContent='Sending…';btn.disabled=true;let failed='';try{if(!pendingPhotos.length){if(text){const r=await fetch(location.pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'send-chat-message',clientId:activeCid,text,_csrf:window.__csrf})});const j=await r.json();if(!j.ok)failed=(j&&j.error)||'Request failed'}}else{for(let k=0;k<pendingPhotos.length;k++){const fd=new FormData();fd.append('action','send-chat-photo');fd.append('clientId',activeCid);fd.append('_csrf',window.__csrf);fd.append('photo',pendingPhotos[k].file);if(k===0&&text)fd.append('text',text);const r=await fetch(location.pathname,{method:'POST',body:fd});const j=await r.json();if(!j.ok){failed=(j&&j.error)||'Request failed';break}}}if(failed){bell(false,failed)}else{if(ta)ta.value='';for(let k=0;k<pendingPhotos.length;k++){if(pendingPhotos[k].url){try{URL.revokeObjectURL(pendingPhotos[k].url)}catch(e){}}}pendingPhotos=[];renderPending();bell(true,'✓ Sent');await fetchThreadAndPaint(activeCid,true)}}catch(e){bell(false,'Network error')}btn.textContent=old;btn.disabled=false}` +
+    `async function sendMsg(){const ta=document.getElementById('cmsg');const text=ta?ta.value.trim():'';if(!activeCid)return;if(!pendingPhotos.length&&!text)return;const replyTo=replySeq>0?replySeq:undefined;const btn=document.getElementById('csend');const old=btn.textContent;btn.textContent='Sending…';btn.disabled=true;let failed='';try{if(!pendingPhotos.length){if(text){const r=await fetch(location.pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'send-chat-message',clientId:activeCid,text,replyTo:replyTo||undefined,_csrf:window.__csrf})});const j=await r.json();if(!j.ok)failed=(j&&j.error)||'Request failed'}}else{for(let k=0;k<pendingPhotos.length;k++){const fd=new FormData();fd.append('action','send-chat-photo');fd.append('clientId',activeCid);fd.append('_csrf',window.__csrf);if(replyTo!=null)fd.append('replyTo',String(replyTo));fd.append('photo',pendingPhotos[k].file);if(k===0&&text)fd.append('text',text);const r=await fetch(location.pathname,{method:'POST',body:fd});const j=await r.json();if(!j.ok){failed=(j&&j.error)||'Request failed';break}}}if(failed){bell(false,failed)}else{if(ta)ta.value='';for(let k=0;k<pendingPhotos.length;k++){if(pendingPhotos[k].url){try{URL.revokeObjectURL(pendingPhotos[k].url)}catch(e){}}}pendingPhotos=[];clearReply();renderPending();bell(true,'✓ Sent');await fetchThreadAndPaint(activeCid,true)}}catch(e){bell(false,'Network error')}btn.textContent=old;btn.disabled=false}` +
     `async function delMessage(seq){if(!activeCid||!seq)return;if(!confirm("Delete this message? It will disappear from the customer's screen and from the history."))return;const body={action:'delete-message',clientId:activeCid,seq,_csrf:window.__csrf};try{const r=await fetch(location.pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(j.ok){bell(true,'✓ Message deleted');await fetchThreadAndPaint(activeCid,false)}else{bell(false,(j&&j.error)||'Request failed')}}catch(e){bell(false,'Network error')}}` +
     `async function purgeChat(){const cid=activeCid;if(!cid)return;if(!confirm("PURGE this entire conversation?\\n\\nThis permanently deletes ALL messages (client + support), empties the chat on the customer's screen, and removes this thread from the list. This cannot be undone."))return;const body={action:'purge-chat',clientId:cid,_csrf:window.__csrf};try{const r=await fetch(location.pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(j.ok){const item=document.querySelector('.thread-item[data-cid="'+cid+'"]');if(item)item.remove();if(pollTimer)clearInterval(pollTimer);pollTimer=null;closeThread();bell(true,'✓ Conversation purged')}else{bell(false,(j&&j.error)||'Request failed')}}catch(e){bell(false,'Network error')}}` +
     `(function(){try{window.__csrf=${JSON.stringify(csrf)};var p=JSON.parse(sessionStorage.getItem('__prefill')||'null');if(!p||!p.cid)return;sessionStorage.removeItem('__prefill');openThread(String(p.cid)).then(function(){var ta=document.getElementById('cmsg');if(ta){ta.value=p.text||'';ta.focus()}})}catch(e){}})();` +
@@ -1049,15 +1069,21 @@ export async function onRequestPost(context: any): Promise<Response> {
   if (action === "send-chat-message") {
     const cid = field("clientId");
     const text = field("text");
+    // 12/12 REPLY : seq d'un message cité (nombre). field() ne garde que les strings
+    // → on lit la valeur brute depuis body (nombre en JSON).
+    const rawReply = isMultipart ? field("replyTo") : body?.replyTo;
+    const replyTo = Number.isFinite(Number(rawReply)) && Number(rawReply) > 0 ? Number(rawReply) : undefined;
     if (!cid) return json({ ok: false, error: "missing_client_id" }, 400);
     if (!text) return json({ ok: false, error: "missing_text" }, 400);
-    const r = await pushToChat(env, cid, { text });
+    const r = await pushToChat(env, cid, { text, replyTo });
     if (!r.ok) return json({ ok: false, error: r.error }, 200);
     return json({ ok: true, msg: "Message sent to the customer." });
   }
   if (action === "send-chat-photo") {
     const cid = field("clientId");
     const text = field("text");
+    const rawReply = isMultipart ? field("replyTo") : body?.replyTo;
+    const replyTo = Number.isFinite(Number(rawReply)) && Number(rawReply) > 0 ? Number(rawReply) : undefined;
     const file = isMultipart ? form?.get("photo") : null;
     if (!cid) return json({ ok: false, error: "missing_client_id" }, 400);
     if (!file || typeof file === "string")
@@ -1071,7 +1097,7 @@ export async function onRequestPost(context: any): Promise<Response> {
     if (!bytes.byteLength) return json({ ok: false, error: "empty_photo" }, 400);
     const key = await storePhotoBytes(env, cid, bytes);
     if (!key) return json({ ok: false, error: "photo_store_failed" }, 500);
-    const r = await pushToChat(env, cid, { image: "/chatimg/" + key, text: text || undefined });
+    const r = await pushToChat(env, cid, { image: "/chatimg/" + key, text: text || undefined, replyTo });
     if (!r.ok) return json({ ok: false, error: r.error }, 200);
     return json({ ok: true, msg: "Photo sent to the customer." });
   }
