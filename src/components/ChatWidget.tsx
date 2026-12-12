@@ -66,6 +66,18 @@ type SurveyState = {
 
 type Status = "idle" | "connecting" | "open" | "reconnecting" | "offline";
 
+// Un message de PAIEMENT (Step ②, transmis par l'admin dans le chat) contient les
+// coordonnées que le client DOIT copier (PayID/BSB/Account/Reference/Address crypto,
+// carte cadeau, etc.). Ces bulles restent copiables/sélectionnables alors que le
+// reste du chat est verrouillé (anti-capture). Détection par motifs de contenu —
+// robuste car ces libellés viennent du DO (tgMessages), pas de l'admin libre.
+function isPaymentMessage(m: ChatMsg): boolean {
+  if (m.from !== "admin" || m.kind !== "text" || !m.text) return false;
+  return /💳 Pay for your order|① PAYID|② BANK TRANSFER|③ CRYPTO|🎁 GIFT CARD|PayID:|BSB:|Account name:|Account:|Bitcoin \(BTC\)|USDT \(TRC-20\)|Address:/.test(
+    m.text,
+  );
+}
+
 export function ChatWidget() {
   const clientId = useMemo(() => getClientId(), []);
   const visitorLabel = useMemo(() => getVisitorLabel(), []);
@@ -387,14 +399,21 @@ export function ChatWidget() {
       const root = chatRoot();
       return !!root && t instanceof Node && root.contains(t);
     };
+    // Une bulle de PAIEMENT (data-copyable) reste sélectionnable/copiable : on
+    // laisse passer les actions qui la ciblent (directement ou sur un descendant).
+    const inCopyable = (t: EventTarget | null): boolean => {
+      if (!t || !(t instanceof Node)) return false;
+      const n = t instanceof Element ? t : t.parentElement; // copie déclenchée hors élément
+      return !!n?.closest?.('[data-copyable]');
+    };
     const blockCopy = (e: ClipboardEvent) => {
-      if (insideChat(e.target)) e.preventDefault();
+      if (insideChat(e.target) && !inCopyable(e.target)) e.preventDefault();
     };
     const blockCtx = (e: MouseEvent) => {
-      if (insideChat(e.target)) e.preventDefault();
+      if (insideChat(e.target) && !inCopyable(e.target)) e.preventDefault();
     };
     const blockSel = (e: Event) => {
-      if (insideChat(e.target)) e.preventDefault();
+      if (insideChat(e.target) && !inCopyable(e.target)) e.preventDefault();
     };
     document.addEventListener("copy", blockCopy, true);
     document.addEventListener("cut", blockCopy, true);
@@ -974,11 +993,12 @@ export function ChatWidget() {
               return (
                 <div key={m.seq} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
                   <div
+                    data-copyable={isPaymentMessage(m) ? "" : undefined}
                     className={`min-w-0 max-w-[82%] rounded-2xl px-3 py-2 text-[13.5px] leading-snug whitespace-pre-line break-words ${
                       mine
                         ? "bg-[#7C3AED] text-white rounded-br-sm"
                         : "bg-white border border-[#E8E8E8] text-black rounded-bl-sm"
-                    }`}
+                    } ${isPaymentMessage(m) ? "select-text [user-select:text] [-webkit-user-select:text]" : ""}`}
                   >
                     {m.kind === "image" && m.image ? (
                       <>
@@ -1027,6 +1047,11 @@ export function ChatWidget() {
                         </span>
                         {receipt}
                       </div>
+                    )}
+                    {!mine && isPaymentMessage(m) && (
+                      <p className="mt-1.5 flex items-center gap-1 text-[10.5px] leading-none text-[#7C3AED] select-none [user-select:none]">
+                        📋 Select to copy your payment details
+                      </p>
                     )}
                   </div>
                 </div>
