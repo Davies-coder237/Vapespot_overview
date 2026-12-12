@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MessageCircle, Send, X, Paperclip, Check, CheckCheck } from "lucide-react";
+import { MessageCircle, Send, X, Paperclip, Check, CheckCheck, Wallet, Landmark, Bitcoin, Gift } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import {
   CHAT_ORDER_EVENT,
@@ -41,6 +41,17 @@ type ServerFrame =
 
 // Réponse possible à une étape (miroir des options du DO).
 type SurveyOption = { key: string; label: string; value?: string };
+
+// Icônes des moyens de paiement, IDENTIQUES à la section « Payment required »
+// d'OrderSummary (Wallet=PayID, Landmark=Bank, Bitcoin=Crypto, Gift=Gift card) —
+// pastille ronde violette #DDD6FF/#5B3DF5. La Step B du quiz les réutilise au lieu
+// des emoji (💠🏦🪙🎁) que le DO plaçait dans les labels.
+const METHOD_ICONS: Record<string, { Icon: typeof Wallet; label: string }> = {
+  payid: { Icon: Wallet, label: "PayID" },
+  bank: { Icon: Landmark, label: "Bank Transfer" },
+  crypto: { Icon: Bitcoin, label: "Crypto −15%" },
+  gift: { Icon: Gift, label: "Gift Card" },
+};
 
 // État local du parcours : l'étape active + ses chips + l'adresse connue (pour
 // pré-remplir le formulaire). `delay` = nb de secondes écoulées (rappel doux).
@@ -583,7 +594,9 @@ export function ChatWidget() {
       setPhoneOpen(true);
       return;
     }
-    sendStep(opt.key);
+    // ⚠️ On transmet opt.value : le DO au Step B exige `pick==="method" && value`
+    // (sinon le clic n'entre dans aucune branche → bouton « figé », rien n'avance).
+    sendStep(opt.key, opt.value);
   };
 
   // Découpe "21 Marina Drive, Ascot WA" en street / city / postcode pour pré-remplir
@@ -1020,20 +1033,35 @@ export function ChatWidget() {
                 )}
               </div>
               <div className="grid grid-cols-2 gap-2">
-                {survey.options.map((opt, i) => (
-                  <button
-                    key={i}
-                    type="button"
-                    onClick={() => onAnswer(opt)}
-                    className={`rounded-lg border px-3 py-2.5 text-center text-[13px] font-medium transition-colors ${
-                      survey.options.length > 2
-                        ? "border-[#E8E8E8] bg-white text-[#333] hover:border-[#7C3AED] hover:bg-[#F7F4FF]"
-                        : "border-[#7C3AED]/30 bg-[#F7F4FF] text-[#6D28D9] hover:bg-[#EDE7FF]"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+                {survey.options.map((opt, i) => {
+                  // Step B = choix de méthode → on affiche l'icône en pastille ronde,
+                  // façon « Payment required » d'OrderSummary, au lieu des emoji du DO.
+                  const method = survey.step === "B" ? METHOD_ICONS[opt.value || ""] : null;
+                  const isMethod = Boolean(method);
+                  return (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => onAnswer(opt)}
+                      className={`rounded-lg border px-3 py-2.5 text-center text-[13px] font-medium transition-colors ${
+                        survey.options.length > 2
+                          ? "border-[#E8E8E8] bg-white text-[#333] hover:border-[#7C3AED] hover:bg-[#F7F4FF]"
+                          : "border-[#7C3AED]/30 bg-[#F7F4FF] text-[#6D28D9] hover:bg-[#EDE7FF]"
+                      } ${isMethod ? "flex items-center justify-center gap-2 py-2.5" : ""}`}
+                    >
+                      {method ? (
+                        <>
+                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#DDD6FF] text-[#5B3DF5]">
+                            <method.Icon className="h-4 w-4" />
+                          </span>
+                          <span className="text-left">{method.label}</span>
+                        </>
+                      ) : (
+                        opt.label
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
