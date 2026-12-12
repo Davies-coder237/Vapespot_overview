@@ -74,6 +74,10 @@ export function ChatWidget() {
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<Status>("idle");
   const [messages, setMessages] = useState<ChatMsg[]>([]);
+  // BADGE non-lus (12/12/2026) : combien de messages admin le client n'a PAS vus.
+  // Mis à jour par un GET /chat/unread léger quand le chat est FERMÉ (le client
+  // navigue sur le site, ou revient après absence). 0 dès que le chat s'ouvre.
+  const [unreadCount, setUnreadCount] = useState(0);
   const [input, setInput] = useState("");
   // ÉTAPE 4 : photo(s) en 2 temps — les images choisies sont étagées en aperçu
   // (vignettes + ✕), PAS envoyées; elles partent quand le client tape Envoyer,
@@ -309,6 +313,40 @@ export function ChatWidget() {
   openWsRef.current = openWs;
   const scheduleReconnectRef = useRef(scheduleReconnect);
   scheduleReconnectRef.current = scheduleReconnect;
+
+  // ── BADGE non-lus (12/12/2026) — poll léger quand le chat est FERMÉ ──
+  // GET /chat/unread?c=<clientId> → { unread } du DO. Tant qu'on n'est pas dans le
+  // chat, on interroge périodiquement le compteur serveur pour afficher le badge :
+  // (a) le client navigue mais chat fermé alors que l'admin lui a écrit,
+  // (b) le client revient après avoir quitté le site → le badge réapparaît aussitôt.
+  // À l'ouverture, on remet à 0 localement (le DO remet aussi à 0 à l'upgrade).
+  useEffect(() => {
+    if (open) {
+      // Chat ouvert → tout est vu → ras le badge. Le DO remet son compteur à 0 à
+      // l'upgrade WS, mais on nettoie notre état local immédiatement.
+      setUnreadCount(0);
+      return;
+    }
+    const probe = async () => {
+      try {
+        const res = await fetch(`/chat/unread?c=${encodeURIComponent(clientId)}`);
+        if (res.ok) {
+          const data = (await res.json()) as { ok?: boolean; unread?: number };
+          if (typeof data.unread === "number") setUnreadCount(data.unread);
+        }
+      } catch {
+        /* hors-ligne / réseau : le badge ne se met simplement pas à jour ce tour */
+      }
+    };
+    // Au chargement de page (retour sur le site) dès que possible
+    const t = setTimeout(probe, 600);
+    // Puis toutes les 20 s tant que le chat est fermé
+    const iv = setInterval(probe, 20000);
+    return () => {
+      clearTimeout(t);
+      clearInterval(iv);
+    };
+  }, [open, clientId]);
 
   // ÉTAPE 6 — écran d'autorisation visible : au lieu du popup natif (discret, le
   // navigateur le place où il veut), on montre NOS modal pleine écran, centré et
@@ -736,6 +774,14 @@ export function ChatWidget() {
           className="fixed bottom-24 right-5 md:bottom-28 md:right-6 z-[1000] h-14 w-14 rounded-full bg-[#7C3AED] text-white shadow-xl hover:bg-[#6d28d9] transition-colors flex items-center justify-center"
         >
           <MessageCircle className="h-6 w-6" />
+          {/* BADGE non-lus (12/12/2026) : petit compteur rouge en haut à droite du
+             bouton — le client voit D'UN SEUL COUP qu'on lui a écrit sans ouvrir
+             le chat, même au retour après absence. */}
+          {unreadCount > 0 && (
+            <span className="absolute -right-0.5 -top-0.5 min-w-[20px] h-5 px-1 rounded-full bg-[#DC2626] text-white text-[11px] font-bold flex items-center justify-center border-2 border-[#7C3AED]">
+              {unreadCount > 99 ? "99+" : unreadCount}
+            </span>
+          )}
         </button>
       )}
 
