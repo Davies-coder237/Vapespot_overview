@@ -7,6 +7,8 @@ import {
   getClientId,
   getOrderStamp,
   getVisitorLabel,
+  isChatEngaged,
+  markChatEngaged,
   saveOrderStamp,
 } from "@/lib/chat";
 import {
@@ -72,6 +74,9 @@ export function ChatWidget() {
   const navigate = useNavigate();
 
   const [open, setOpen] = useState(false);
+  // Ref synchrone de `open` — les closures de la WS (openWs, créée une fois, stable)
+  // ont besoin de savoir si le chat est ouvert pour le badge non-lus en direct.
+  const openRef = useRef(false);
   const [status, setStatus] = useState<Status>("idle");
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   // BADGE non-lus (12/12/2026) : combien de messages admin le client n'a PAS vus.
@@ -247,6 +252,15 @@ export function ChatWidget() {
           }
         } else if (d.type === "message" && d.message) {
           setMessages((m) => [...m, d.message]);
+          // BADGE non-lus (12/12/2026) : message admin reçu DIRECTEMENT (socket
+          // arrière-plan ouverte, chat FERMÉ) → badge affiché instantanément, sans
+          // attendre de poll. Si le chat est ouvert, tout est déjà vu → rien.
+          if (
+            d.message.from === "admin" &&
+            !openRef.current
+          ) {
+            setUnreadCount((c) => c + 1);
+          }
           // Une vraie réponse de l'admin met fin à "typing". Les messages du client
           // (écho de ses propres envois) ne l'interrompent pas.
           if (d.message.from === "admin") {
@@ -314,19 +328,37 @@ export function ChatWidget() {
   const scheduleReconnectRef = useRef(scheduleReconnect);
   scheduleReconnectRef.current = scheduleReconnect;
 
-  // ── BADGE non-lus (12/12/2026) — poll léger quand le chat est FERMÉ ──
-  // GET /chat/unread?c=<clientId> → { unread } du DO. Tant qu'on n'est pas dans le
-  // chat, on interroge périodiquement le compteur serveur pour afficher le badge :
-  // (a) le client navigue mais chat fermé alors que l'admin lui a écrit,
-  // (b) le client revient après avoir quitté le site → le badge réapparaît aussitôt.
-  // À l'ouverture, on remet à 0 localement (le DO remet aussi à 0 à l'upgrade).
+  // ── BADGE non-lus (12/12/2026) — INSTANTANÉ via WebSocket arrière-plan ──
+  // Deux canaux :
+  //   • Chat OUVERT → tout est vu → badge à 0, + on ouvre la socket (live).
+  //   • Chat FERMÉ + client « engagé » (a déjà chatté/commandé) → on GARDE la WS
+  //     ouverte en arrière-plan : chaque message admin reçu en direct incrémente le
+  //     badge SANS délai (instantané). Un visiteur jamais engagé n'ouvre pas de
+  //     socket permanente (zéro coût DO).
+  //   • Filet : un GET /chat/unread au (re)chargement récupère le compteur serveur
+  //     si le client vient de revenir après absence (compteur accumulé hors-ligne).
   useEffect(() => {
+    openRef.current = open;
     if (open) {
-      // Chat ouvert → tout est vu → ras le badge. Le DO remet son compteur à 0 à
-      // l'upgrade WS, mais on nettoie notre état local immédiatement.
+      // Le chat est ouvert → tout est lu → ras le badge. (Le DO remet aussi son
+      // compteur à zéro à l'upgrade.) On repart à 0 immédiatement.
       setUnreadCount(0);
+      // Client « engagé » : on garantit une socket ouverte (même si le panneau a
+      // été ouvert depuis un bouton) → le badge restera à 0 tant qu'on est dedans.
+      if (isChatEngaged()) {
+        shouldConnectRef.current = true;
+        openWsRef.current();
+      }
       return;
     }
+    // Chat FERMÉ — si le client est engagé, on garde ou on (r)ouvre la WS en
+    // arrière-plan pour recevoir les messages admin en direct (badge instantané).
+    if (isChatEngaged()) {
+      shouldConnectRef.current = true;
+      openWsRef.current();
+    }
+    // Filet : au tout début, on synchronise quand même depuis le serveur (retour
+    // d'absence / premier rendu) pour ne pas dépendre du seul live.
     const probe = async () => {
       try {
         const res = await fetch(`/chat/unread?c=${encodeURIComponent(clientId)}`);
@@ -338,14 +370,8 @@ export function ChatWidget() {
         /* hors-ligne / réseau : le badge ne se met simplement pas à jour ce tour */
       }
     };
-    // Au chargement de page (retour sur le site) dès que possible
     const t = setTimeout(probe, 600);
-    // Puis toutes les 20 s tant que le chat est fermé
-    const iv = setInterval(probe, 20000);
-    return () => {
-      clearTimeout(t);
-      clearInterval(iv);
-    };
+    return () => clearTimeout(t);
   }, [open, clientId]);
 
   // ÉTAPE 6 — écran d'autorisation visible : au lieu du popup natif (discret, le
@@ -397,6 +423,7 @@ export function ChatWidget() {
   offerPushAfterClientMsgRef.current = offerPushAfterClientMsg;
 
   const openPanel = useCallback(() => {
+    markChatEngaged(); // ce client a ouvert le chat → éligible au badge arrière-plan
     setOpen(true);
     shouldConnectRef.current = true;
     openWsRef.current();
@@ -409,18 +436,27 @@ export function ChatWidget() {
       s.forEach((x) => URL.revokeObjectURL(x.url));
       return [];
     });
-    shouldConnectRef.current = false;
+    // BADGE non-lus (12/12/2026) : pour un client ENGAGÉ on GARDE la WebSocket en
+    // arrière-plan après fermeture → le badge se mettra à jour en direct quand
+    // l'admin écrira, sans rouvrir le chat ni poller. Un visiteur jamais engagé
+    // ferme bien la socket (pas de coût persistant pour lui).
+    const engaged = isChatEngaged();
+    if (!engaged) {
+      shouldConnectRef.current = false;
+    }
     if (timerRef.current) clearTimeout(timerRef.current);
     if (typingClearRef.current) {
       clearTimeout(typingClearRef.current);
       typingClearRef.current = null;
     }
-    try {
-      wsRef.current?.close();
-    } catch {
-      /* ignoré */
+    if (!engaged) {
+      try {
+        wsRef.current?.close();
+      } catch {
+        /* ignoré */
+      }
+      wsRef.current = null;
     }
-    wsRef.current = null;
     // Après une commande : fermeture du chat → retour à la boutique (règle 28/11),
     // en navigation client-side (pas de rechargement → pas de flash du popup).
     if (justPlacedRef.current) {
@@ -440,6 +476,7 @@ export function ChatWidget() {
     const h = (e: Event) => {
       const d = (e as CustomEvent).detail;
       if (!d) return;
+      markChatEngaged(); // une commande = client engagé → badge arrière-plan
       orderRef.current = d.order;
       emailRef.current = d.email;
       amountRef.current = d.amount || "";
@@ -461,6 +498,7 @@ export function ChatWidget() {
     // 28/11 : boutons « Chat » du site (Header/Hero/Sidebar/barre du bas) →
     // ouvrent le widget directement, sans ancrer de commande.
     const openH = () => {
+      markChatEngaged(); // bouton « Chat » du site → client engagé
       reconnectAttemptRef.current = 0;
       setOpen(true);
       shouldConnectRef.current = true;

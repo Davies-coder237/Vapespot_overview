@@ -4,6 +4,7 @@
 const CLIENT_KEY = "vape:chat-client";
 const VISITOR_KEY = "vape:chat-visitor";
 const ORDER_KEY = "vape:chat-order"; // { order, email, amount } — pour une réouverture après refresh
+const ENGAGED_KEY = "vape:chat-engaged"; // 1 = client déjà entré dans le chat / a commandé
 
 function ls(): Storage | null {
   if (typeof window === "undefined") return null;
@@ -44,6 +45,18 @@ export function getClientId(): string {
     write(CLIENT_KEY, id);
   }
   return id;
+}
+
+// BADGE non-lus (12/12/2026) : un client « engagé » a déjà ouvert le chat ou
+// commandé → c'est lui qui peut recevoir des messages admin alors que le chat est
+// fermé. On garde alors la WebSocket en arrière-plan (badge INSTANTANÉ, sans poll).
+// Un nouveau visiteur qui n'a jamais chatté n'ouvre pas de socket permanente
+// (zéro coût DO pour le visiteur lambda). La graine persiste en localStorage.
+export function markChatEngaged(): void {
+  write(ENGAGED_KEY, 1);
+}
+export function isChatEngaged(): boolean {
+  return read<number | null>(ENGAGED_KEY, null) === 1;
 }
 
 // Libellé convivial affiché à l'admin avant commande : « Visitor 8327 » (4 chiffres).
