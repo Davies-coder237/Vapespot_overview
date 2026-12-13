@@ -79,6 +79,32 @@ function isPaymentMessage(m: ChatMsg): boolean {
   );
 }
 
+// 13/12 LIENS — rend un texte en découpant les URLs pour les rendre cliquables
+// (https://... et www...). Le reste est renvoyé en texte brut (React échappe) pour
+// ne jamais injecter de HTML. Le clic ouvre dans un nouvel onglet (target=_blank).
+const URL_RE = /(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+)/g;
+function linkify(text: string): React.ReactNode {
+  const parts = String(text).split(URL_RE);
+  return parts.map((part, i) => {
+    if (/^(https?:\/\/|www\.)/.test(part)) {
+      const href = /^www\./.test(part) ? `https://${part}` : part;
+      return (
+        <a
+          key={i}
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline decoration-current underline-offset-2 break-all"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {part}
+        </a>
+      );
+    }
+    return part;
+  });
+}
+
 export function ChatWidget() {
   const clientId = useMemo(() => getClientId(), []);
   const visitorLabel = useMemo(() => getVisitorLabel(), []);
@@ -403,46 +429,9 @@ export function ChatWidget() {
     return () => clearTimeout(t);
   }, [open, clientId]);
 
-  // ANTI-CAPTURE dans le chat (12/12) : pendant que le panneau est OUVERT, on
-  // neutralise la sélection, la copie/coupe et le menu contextuel SI la cible est
-  // DANS le chat. Le reste du site reste intact (mêmes actions hors du panneau).
-  // NB : ne bloque pas la capture d'écran système (PrintScreen/Snip) — l'OS garde
-  // le contrôle — mais empêche de sélectionner/copier/extraire proprement le
-  // contenu, ce qui rend la capture inexploitable et dissuade.
-  useEffect(() => {
-    if (!open) return;
-    const chatRoot = () => document.querySelector('[data-chat-panel]');
-    const insideChat = (t: EventTarget | null): boolean => {
-      const root = chatRoot();
-      return !!root && t instanceof Node && root.contains(t);
-    };
-    // Une bulle de PAIEMENT (data-copyable) reste sélectionnable/copiable : on
-    // laisse passer les actions qui la ciblent (directement ou sur un descendant).
-    const inCopyable = (t: EventTarget | null): boolean => {
-      if (!t || !(t instanceof Node)) return false;
-      const n = t instanceof Element ? t : t.parentElement; // copie déclenchée hors élément
-      return !!n?.closest?.('[data-copyable]');
-    };
-    const blockCopy = (e: ClipboardEvent) => {
-      if (insideChat(e.target) && !inCopyable(e.target)) e.preventDefault();
-    };
-    const blockCtx = (e: MouseEvent) => {
-      if (insideChat(e.target) && !inCopyable(e.target)) e.preventDefault();
-    };
-    const blockSel = (e: Event) => {
-      if (insideChat(e.target) && !inCopyable(e.target)) e.preventDefault();
-    };
-    document.addEventListener("copy", blockCopy, true);
-    document.addEventListener("cut", blockCopy, true);
-    document.addEventListener("contextmenu", blockCtx, true);
-    document.addEventListener("selectstart", blockSel, true);
-    return () => {
-      document.removeEventListener("copy", blockCopy, true);
-      document.removeEventListener("cut", blockCopy, true);
-      document.removeEventListener("contextmenu", blockCtx, true);
-      document.removeEventListener("selectstart", blockSel, true);
-    };
-  }, [open]);
+  // 13/12 ANTI-COPIER SUPPRIMÉ : l'utilisatrice veut pouvoir copier/sélectionner
+  // les messages du chat. Le bloc useEffect qui neutralisait copie/coupe/clic
+  // droit/sélection sur le panneau (ajouté 12/12 `a05fc9d`) est entièrement retiré.
 
   // ÉTAPE 6 — écran d'autorisation visible : au lieu du popup natif (discret, le
   // navigateur le place où il veut), on montre NOS modal pleine écran, centré et
@@ -730,8 +719,8 @@ export function ChatWidget() {
   // ── 12/12 REPLY — sélection d'un message à citer par geste ──
   // Trois gestes acceptés (habitudes AU mélangées) : swipe à GAUCHE, swipe à
   // DROITE, ou APPUI LONG. Tous sélectionnent le message → la barre « Reply to »
-  // s'affiche. Les bulles de paiement copiables sont exemptées (inCopyable → on
-  // ne vole pas la sélection de texte pour copier les coordonnées).
+  // s'affiche. Les bulles de paiement (coordonnées à copier) n'activent pas le geste
+  // pour ne pas voler la sélection de texte.
   const gesture = {
     start(e: React.PointerEvent, m: ChatMsg) {
       if (m.from === "client" && isPaymentMessage(m)) {
@@ -961,7 +950,7 @@ export function ChatWidget() {
       {open && (
         <div
           data-chat-panel
-          className="fixed left-0 right-0 top-0 bottom-0 z-[1000] flex flex-col bg-white border border-[#E8E8E8] md:left-auto md:right-5 md:bottom-24 md:top-auto md:h-[560px] md:w-[380px] md:rounded-2xl md:shadow-2xl select-none [-webkit-touch-callout:none] [user-select:none]"
+          className="fixed left-0 right-0 top-0 bottom-0 z-[1000] flex flex-col bg-white border border-[#E8E8E8] md:left-auto md:right-5 md:bottom-24 md:top-auto md:h-[560px] md:w-[380px] md:rounded-2xl md:shadow-2xl"
         >
           <div className="flex items-center gap-3 bg-[#7C3AED] px-4 py-3 text-white md:rounded-t-2xl">
             <div className="flex items-center justify-center rounded-full bg-white/15 h-9 w-9">
@@ -1052,7 +1041,7 @@ export function ChatWidget() {
                 return (
                   <div key={m.seq} className="flex justify-center">
                     <div className="max-w-[90%] min-w-0 text-center rounded-xl bg-[#EFEBFF] border border-[#E2DAFF] px-3 py-2 text-[12.5px] text-[#4A3F7A] leading-snug whitespace-pre-line break-words [overflow-wrap:anywhere]">
-                      {m.text}
+                      {linkify(m.text)}
                     </div>
                   </div>
                 );
@@ -1135,7 +1124,7 @@ export function ChatWidget() {
                         {m.text ? (
                           <>
                             <p className="mt-1.5 text-[13px] whitespace-pre-line break-words break-all">
-                              {m.text}
+                              {linkify(m.text)}
                             </p>
                             <div
                               className={`mt-0.5 flex items-center justify-end gap-1 text-[10px] leading-none ${
@@ -1160,7 +1149,7 @@ export function ChatWidget() {
                     ) : (
                       <div className="flex items-end gap-1.5 min-w-0">
                         <span className="whitespace-pre-line break-words [overflow-wrap:anywhere] min-w-0 flex-1">
-                          {m.text}
+                          {linkify(m.text)}
                         </span>
                         <span
                           className={`shrink-0 text-[10px] leading-none ${
