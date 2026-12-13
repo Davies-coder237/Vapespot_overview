@@ -732,7 +732,7 @@ function chatAdminPage(convs: any[], csrf: string, chatCount: number): string {
   const script =
     `const bell=(ok,txt)=>{const n=document.getElementById('banner');n.className='banner '+(ok?'ok':'err');n.textContent=(txt!==undefined)?txt:''};` +
     `function escChat(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}` +
-    `function linkify(t){return escChat(t).replace(/(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+)/g,'<a class="clink" href="$1" target="_blank" rel="noopener noreferrer">$1</a>')}` +
+    `function linkify(t){return escChat(t).replace(/(https?:[/][^\\s<>"']+|www[.][^\\s<>"']+)/g,'<a class="clink" href="$1" target="_blank" rel="noopener noreferrer">$1</a>')}` +
     `function timeAgo(iso){const s=Math.max(0,Math.floor((Date.now()-new Date(iso).getTime())/1000));if(s<60)return s+'s';if(s<3600)return Math.floor(s/60)+'m';if(s<86400)return Math.floor(s/3600)+'h';return Math.floor(s/86400)+'d'}` +
     `let activeCid=null,pollTimer=null,pendingPhotos=[],replySeq=null,lastMsgs=[];` +
     `const gst={seq:-1,x:0,y:0,t:0,moved:false,lpT:null};` +
