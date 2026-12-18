@@ -48,12 +48,22 @@ export async function onRequest(context: any): Promise<Response> {
     const seq = seqStr && /^\d+$/.test(seqStr) ? Number(seqStr) : null;
     const chatId = cq.message?.chat?.id;
     if (clientId && chatId != null) {
+      // 18/12 FIX quota KV : la cible `chat-pending` ≥ autrefois stockée dans le KV
+      // VAPESPOT_ORDERS via le binding de la Pages function — épuisé pour la journée
+      // → { put() limit exceeded } → cette fonction renvoyait 500 → Reply/typing/réponse
+      // morts. La cible vit maintenant dans le storage du ChatRoom singleton
+      // `chat:admin-pending` (routes /pending-set + /pending-take du DO worker).
       const pending = seq != null ? `${clientId}|${seq}` : clientId;
-      await env.VAPESPOT_ORDERS.put(
-        `chat-pending:${chatId}`,
-        pending,
-        { expirationTtl: PENDING_TTL }
-      );
+      try {
+        const pid = env.CHAT_ROOM.idFromName("chat:admin-pending");
+        await env.CHAT_ROOM.get(pid).fetch("https://x/pending-set", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ value: pending, ttl: PENDING_TTL }),
+        });
+      } catch (e) {
+        console.error("[telegram-webhook] pending-set → DO échoué", String(e));
+      }
     }
     // Étape 1 (Option B) : l'admin appuie sur ↩️ Reply → d'office on diffuse
     // « Support is typing… » au client (le DO pousse à sa WebSocket). Réponse
@@ -85,11 +95,23 @@ export async function onRequest(context: any): Promise<Response> {
   // on ne traite que les messages du chat admin du shop (pas les autres chats)
   if (chatId == null || String(chatId) !== String(env.TELEGRAM_CHAT_ID)) return ok();
 
-  const pendingKey = `chat-pending:${chatId}`;
-  const pendingVal = await env.VAPESPOT_ORDERS.get(pendingKey);
+  // 18/12 FIX quota KV : plus de get/delete KV de la Pages function (binding épuisé
+  // → 500 invisible côté Telegram). La cible est relue puis CONSOMMÉE dans le
+  // ChatRoom singleton `chat:admin-pending` (route /pending-take du DO worker).
+  let pendingVal: string | null = null;
+  try {
+    const pid = env.CHAT_ROOM.idFromName("chat:admin-pending");
+    const resp = await env.CHAT_ROOM.get(pid).fetch("https://x/pending-take", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+    const data = (await resp.json().catch(() => ({}))) as { value?: string | null };
+    pendingVal = typeof data.value === "string" ? data.value : null;
+  } catch (e) {
+    console.error("[telegram-webhook] pending-take → DO échoué", String(e));
+  }
   if (!pendingVal) return ok(); // réponse sans bouton cible → ignorée
-
-  await env.VAPESPOT_ORDERS.delete(pendingKey);
 
   // 12/12 REPLY : `clientId|seq` → on reprend le clientId et le seq à citer.
   const [clientId, seqStr] = pendingVal.split("|");
